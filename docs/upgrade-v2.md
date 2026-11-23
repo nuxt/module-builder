@@ -14,14 +14,13 @@ v2 builds your module with [tsdown](https://tsdown.dev) instead of unbuild. The 
 - Stub builds are removed. With pnpm or Yarn 4, `package.json` points at your sources while you develop. With other package managers, `tsdown --watch` rebuilds `dist`.
 - The output is ES modules only, with `.d.mts` declarations for the module entry and no `module.cjs`.
 - `nuxt-module-build prepare` generates a tsconfig for each part of the module, and `vue-tsc -b` checks each part with the types it has in an app.
-- The build doesn't type check, so your own type check runs as a separate step.
 
 ## Before you start
 
 - Use Node `^22.18.0 || ^24.11.0 || >=26.0.0`, locally and in CI.
 - Find out which package manager packs your module when you publish it: the one whose `pack` or `publish` command your release script or workflow runs. A release tool, such as release-it, uses npm unless its config or docs name another. Step 6 depends on it.
-- The steps use `pnpm`. Use your module's own package manager instead. Run commands with its `exec`, such as `pnpm exec tsdown`, and scripts with its `run`, such as `pnpm run dev:prepare`. With Yarn 1, write `yarn add -D` for `pnpm add -D`, and `yarn pack --filename my-module-1.0.0.tgz` for `pnpm pack`.
-- The steps write the builder's command as `nuxt-module-build`. They apply to its other names too: `nuxt-build-module`, and `nuxt build-module` or `nuxt module-build`, with `nuxt` or `nuxi`.
+- The steps use `pnpm`. Use your module's own package manager instead. Run commands with its `exec`, such as `pnpm exec tsdown`, and scripts with its `run`, such as `pnpm run dev:prepare`. With Yarn 1, write `yarn add -D`, `yarn remove`, `yarn tsdown`, and `npx publint` for `pnpm add -D`, `pnpm remove`, `pnpm exec tsdown`, and `pnpm dlx publint`, and `yarn pack --filename my-module-1.0.0.tgz` for `pnpm pack`.
+- The steps write the builder's command as `nuxt-module-build`, and apply to its other names, such as `nuxt-build-module` and `nuxi module-build`.
 
 ## Steps
 
@@ -115,7 +114,7 @@ export default defineConfig({
 - If both `build.config.ts` and a field of `package.json` hold options, move the options of both. List each external once.
 - The build never bundles the packages in `dependencies`, `peerDependencies`, and `optionalDependencies`, their subpaths, Node builtins, `@nuxt/kit`, `@nuxt/schema`, `nuxt`, `vue`, `#app`, `#build/*`, and `#imports`. Drop the externals that are among these, and those that no bundled entry imports by value. The build never bundles a type-only import. Keep the rest in `builder({ externals })`.
 - The build fails when it bundles any other package from `node_modules`, `devDependencies` included. See [Bundled packages](#bundled-packages).
-- `src/module` is always built, so you can leave it out of `entries`. Drop `addRelativeDeclarationExtensions` from directory entries.
+- `src/module` is always built: leave it out of `entries`. Drop `addRelativeDeclarationExtensions` from directory entries. With no externals left, leave out `externals`.
 - Relative imports in `tsdown.config.ts` carry their extension, because `prepare` loads the file with Node.
 
 Then delete `build.config.ts`, and remove the `build` or `unbuild` field. With a `tsdown.config.ts`, the build fails while either of them is still there.
@@ -125,8 +124,8 @@ Then delete `build.config.ts`, and remove the `build` or `unbuild` field. With a
 v2 emits ES modules only, and writes the module entry's declarations as `.d.mts` files. In `exports`, `main`, `types`, and `typesVersions`:
 
 - Replace `.d.ts` with `.d.mts` in the paths of `types.d.ts`, `module.d.ts`, and the declarations of each other bundled entry, such as `utils.d.ts`. Other `.d.ts` paths stay as they are.
-- Replace `module.cjs` with `module.mjs`, and remove the other `.cjs` paths and `require` conditions. Keep the other conditions, such as `default`.
-- Give the root export a `types` condition, `./dist/types.d.mts`, as below. A root export that is a string becomes an object.
+- Replace `module.cjs`, or a name that a removed `rollup:done` hook gave it such as `module.js`, with `module.mjs`. Remove the other `.cjs` paths and `require` conditions. Keep the other conditions, such as `default`.
+- Point the root export's `types` condition at `./dist/types.d.mts`, in place of any other path such as `./dist/module.d.mts`, as below. A root export that is a string becomes an object.
 
 ```json [package.json]
 {
@@ -140,9 +139,9 @@ v2 emits ES modules only, and writes the module entry's declarations as `.d.mts`
 }
 ```
 
-Unless your module's maintainers know of a project that imports the module and type checks with `"moduleResolution": "node"`, remove the top-level `types` field and `typesVersions`. Such a `node10` consumer reads them instead of `exports`, and a Nuxt app isn't one.
+Remove the top-level `types` field and `typesVersions`. Only projects that type check with `"moduleResolution": "node"` (`node10`) read them in place of `exports`, and a Nuxt app isn't one. attw then reports `NoResolution` under `node10` for each subpath, and an `InternalResolutionError` under `node10` for each import of the package's own subpaths in its declarations. Step 10 leaves both out.
 
-If you keep them, set `types` to `./dist/types.d.mts`. In `typesVersions`, write each key without `./`, such as `"runtime"` rather than `"./runtime"`, and each path with its full file name, such as `./dist/utils.d.mts` rather than `dist/utils`. A wildcard such as `"*": ["./dist/*"]` also maps the path in `types`, so check the root import under `node10` too.
+If your module's maintainers know of a `node10` consumer, keep them instead. Set `types` to `./dist/types.d.mts`. In `typesVersions`, write each key without `./`, such as `"runtime"` rather than `"./runtime"`, and each path with its full file name, such as `./dist/utils.d.mts` rather than `dist/utils`.
 
 After each build, a warning lists any other path in these fields that the build didn't produce. Add the entry that produces it in step 2, or remove the path.
 
@@ -169,7 +168,7 @@ import { resolveOptions } from './options.ts'
 import { addComponents } from './components/index.ts'
 ```
 
-[Module code](./5.typescript.md#module-code) shows how to rewrite each of these. Extensions on type-only relative imports are optional. Only the playground's type check requires them, with source exports, on Nuxt 5 or with `future.compatibilityVersion: 5`.
+[Module code](./5.typescript.md#module-code) shows how to rewrite each of these. Leave type-only relative imports as they are, unless step 6 says otherwise.
 
 Before you run `prepare`:
 
@@ -180,7 +179,7 @@ Then run `pnpm exec nuxt-module-build prepare`. Until module code loads with Nod
 
 ### Step 5: Switch to the module's own tsconfigs
 
-`prepare` generates a tsconfig in `.nuxt` for each part of the module. Change `tsconfig.json` to reference them, as follows. Remove its `extends` and `include`. Keep its `compilerOptions` and `exclude` as they are, even where they differ from this example:
+`prepare` generates a tsconfig in `.nuxt` for each part of the module. Change `tsconfig.json` to reference them, as follows. Remove its `extends` and `include`. Keep its `compilerOptions` and `exclude` as they are, even where they differ from this example, and add no `exclude` if it has none:
 
 ```json [tsconfig.json]
 {
@@ -195,25 +194,27 @@ Then run `pnpm exec nuxt-module-build prepare`. Until module code loads with Nod
 }
 ```
 
-`prepare` sets `erasableSyntaxOnly` for module code, so the type check reports the syntax that Node can't run. Adjust the setup to your module:
+Then adjust the setup to your module:
 
 - `prepare` copies the `compilerOptions` of `tsconfig.json` into every part. Move `types` that only tests use, such as `"vitest/globals"`, out of them. For options of module code only, see [Options of one part](./5.typescript.md#options-of-one-part).
 - `prepare` doesn't copy `paths` or `baseUrl`. Move each alias from `paths` into the `imports` field of `package.json`.
 - The generated tsconfigs cover `src` and the module's `.d.ts` files. Move a `.d.ts` that is in an excluded directory, such as `test/`, into `src`.
 - If your module is in a monorepo, put `tsconfig.json` in the module's directory. Copy into its `compilerOptions` the repository root's `types`, apart from those of a test runner, such as `"vitest/globals"`.
 
-Tests outside `test/nuxt`, and TypeScript config files in the module root such as `tsdown.config.ts`, are in no part. Your old type check covered a file if a script ran `vue-tsc --noEmit`, `tsc --noEmit`, or `nuxt typecheck` on `tsconfig.json`, and that tsconfig neither listed the file in `exclude` nor left it out of an `include`.
+The old type check is the command in a script of the module's own `package.json` that type checked the module root: `vue-tsc --noEmit`, `tsc --noEmit`, or `nuxt typecheck` (`nuxi typecheck`) without a directory. Commands that run in another directory, such as after `cd playground`, or on one, such as `nuxt typecheck playground`, aren't it.
 
-- If it covered tests or config files, add the [`tsconfig.test.json`](./5.typescript.md#tests-and-config-files) of that page to `references`. Add to its `include` the other directories that the old check covered, such as `./scripts`, and to its `exclude` what the old `exclude` left out. Add the types that only the tests bring in, as that page shows.
-- Otherwise, add them to the `exclude` of `tsconfig.json`: the directories and files that `prepare` lists in `NUXT_MB_C0303` below.
+Then run `pnpm exec nuxt-module-build prepare`. Its `NUXT_MB_C0303` note lists the tests and config files that no part includes. The old type check covered a path if the old `tsconfig.json` included it: its `include`, or that of the tsconfig it extends, such as `.nuxt/tsconfig.json`, which includes the whole root, contains the path, and its `exclude` doesn't. With `"files": []` and no `include`, it included nothing.
 
-Then change the type check:
+- If the old check covered none of the listed paths, or there was no old check, add them all to the `exclude` of `tsconfig.json`.
+- Otherwise, add a [`tsconfig.test.json`](./5.typescript.md#tests-and-config-files) to `references`. Its `include` lists `./.nuxt/nuxt.d.ts`, `./.nuxt/nuxt.node.d.ts`, and each covered path. Its `exclude` lists `./test/nuxt` and `./test/fixtures` if a covered path contains them, and the old `exclude` entries inside the covered paths. Its `files` lists each setup file that registers matchers or globals for the tests and that this `exclude` leaves out, such as `./test/nuxt/setup.ts`. Add the paths that the old check didn't cover to the `exclude` of `tsconfig.json`.
+
+Run `prepare` again. Then change the type check:
 
 - If `vue-tsc` isn't in `devDependencies`, run `pnpm add -D --ignore-workspace-root-check vue-tsc`.
-- In each script that runs `vue-tsc --noEmit`, `tsc --noEmit`, or `nuxt typecheck` without a directory, replace that command with `vue-tsc -b --noEmit`. Keep the rest of the script: `vitest run && vue-tsc --noEmit` becomes `vitest run && vue-tsc -b --noEmit`.
-- If no script runs one of these commands, add `"test:types": "vue-tsc -b --noEmit"`.
+- Replace the old type check with `vue-tsc -b --noEmit`, and keep the rest of its script: `vitest run && vue-tsc --noEmit && cd playground && vue-tsc --noEmit` becomes `vitest run && vue-tsc -b --noEmit && cd playground && vue-tsc --noEmit`.
+- If there is no old type check, add `"test:types": "vue-tsc -b --noEmit"`.
 
-Run `pnpm exec nuxt-module-build prepare`. If you add what it lists to `exclude`, run it again. Then run `pnpm exec vue-tsc -b --noEmit`. Don't run the type-check script yet, as it can still run a stub build that step 7 removes. [Errors from checking each part](./5.typescript.md#errors-from-checking-each-part) lists the errors that this can report, with their fixes.
+Don't run the type check yet: step 9 runs it after the build, which writes the declarations of subpaths that point at `dist`.
 
 To keep a single `tsconfig.json` that extends `./.nuxt/tsconfig.json` instead, see [Extending .nuxt/tsconfig.json](./5.typescript.md#extending-nuxttsconfigjson).
 
@@ -240,20 +241,21 @@ If you publish with pnpm or Yarn 4, point `exports`, `imports`, `main`, and `mod
 }
 ```
 
-- `publishConfig.exports` and `publishConfig.imports` replace the top-level fields as a whole, so repeat every subpath and condition.
+- `publishConfig.exports` and `publishConfig.imports` replace the top-level fields as a whole, so repeat every subpath, entry, and condition, changed or not. A subpath written as a string stays a string.
 - The root export's `types` condition points at `.nuxt/module-builder/types.d.mts`, which `prepare` writes. So does an `imports` entry for `./dist/types.d.mts`.
-- Point each other subpath at its source, unless Node or a tool that can't read TypeScript loads it, such as a plain Vite app's `vite.config.ts`, an ESLint config, or a CLI. Keep such a subpath at `dist`. When nothing in the repository shows what loads a subpath, point it at its source.
+- Point each other subpath at its source, unless Node or a tool that can't read TypeScript loads it, such as a plain Vite app's `vite.config.ts`, an ESLint config, or a CLI. Keep such a subpath at `dist`. When nothing in the repository shows what loads a subpath, point it at its source, and check that [Node can load it](./7.exports.md#subpaths-that-node-loads-from-source).
 - [Which paths point at sources](./7.exports.md#which-paths-point-at-sources) shows how to write wildcard subpaths, subpaths with only `types`, and fields such as `style`.
-- If you kept `types` in step 3, move it into `publishConfig`. Keep `typesVersions` at the top level, pointing at `dist`.
-- Point [code that reaches into `dist`](./3.develop-and-publish.md#code-that-reaches-into-dist) by path, such as a test that imports `../dist/runtime/...`, at `src`. Code that reads a built file's contents keeps reading `dist`.
+- If you kept `types` and `typesVersions` in step 3, move `types` into `publishConfig`, and leave `typesVersions` at the top level, pointing at `dist`.
+- Change each import in tests and the playground that reaches into `dist`, such as `../dist/runtime/providers/ipx`, to the same path under `src`, without an extension: `../src/runtime/providers/ipx`. Code that reads a built file's contents keeps reading `dist`, as [Code that reaches into `dist`](./3.develop-and-publish.md#code-that-reaches-into-dist) shows.
+- If the playground uses Nuxt 5 or sets `future.compatibilityVersion: 5`, its type check also needs extensions on the type-only relative imports that module code reaches. After step 8, run `vue-tsc -b --noEmit` in the playground, add the extension to each import that it reports with TS2835 or TS2834, and repeat until it reports none.
 
 If you publish with npm, Yarn 3 or earlier, or bun, keep `package.json` pointing at `dist`. Step 7 builds `dist` in `dev:prepare`, and `tsdown --watch` rebuilds it while you develop. [Develop and Publish](./3.develop-and-publish.md#preparing-a-checkout) describes both setups.
 
-If the playground lists the module by name, and `playground/node_modules` doesn't link the module directory yet, install the module in `playground/package.json` as [Installing the module in the playground](./3.develop-and-publish.md#installing-the-module-in-the-playground) shows.
+If the playground's `nuxt.config` lists the module by its package name, and `playground/node_modules` doesn't link the module directory yet, install the module in `playground/package.json` as [Installing the module in the playground](./3.develop-and-publish.md#installing-the-module-in-the-playground) shows.
 
 ### Step 7: Update the scripts
 
-In each script that runs the builder, change only the builder's commands, and keep every other command where it is. That covers every script and CI workflow that runs the builder:
+In each script and CI workflow that runs the builder, change only the builder's commands, and keep every other command where it is:
 
 - `nuxt-module-build build`, `nuxt-module-build build .`, and `nuxt-module-build` without a subcommand become `tsdown`, which takes no module directory.
 - For a module in another directory, run `cd packages/my-module && tsdown`, or keep `nuxt-module-build build packages/my-module`.
@@ -261,7 +263,8 @@ In each script that runs the builder, change only the builder's commands, and ke
 - `nuxt-module-build prepare --stub` becomes `nuxt-module-build prepare`.
 - A script that only ran the stub build, such as `"stub": "nuxt-module-build build --stub ."`, has nothing left to run. Delete it, and remove it from the scripts that run it, such as `pnpm stub &&`. A script that runs other commands too keeps them.
 - In `dev:prepare`, run `nuxt-module-build prepare` first, before the build and every `nuxt prepare`. Add it if it isn't there. It's the one command that moves.
-- In each script that runs `nuxt dev` on a playground, run `nuxt-module-build prepare` before it. Without `.nuxt`, the playground responds to every request with a 500 error. A script that runs another package's script, such as `pnpm -C playground-v5 dev`, stays as it is.
+- In each script of the module's `package.json` that runs `nuxt dev` or `nuxi dev` on an app, such as a playground, `docs`, or an example, run `nuxt-module-build prepare` before it, unless the script runs `dev:prepare` first. Without `.nuxt`, the app responds to every request with a 500 error. A script that runs another package's script, such as `pnpm -C playground-v5 dev`, and the scripts in other `package.json` files, stay as they are.
+- If `package.json` points at your sources and a script runs `attw --pack`, which packs with npm and fails with `NUXT_MB_C0104`, pack with your package manager and run attw on the tarball, as [Checking the package](./3.develop-and-publish.md#checking-the-package) shows.
 - If `package.json` points at `dist`, or a subpath stays at `dist` and a command in `dev:prepare` or the tests load it, run `tsdown` in `dev:prepare` right after `nuxt-module-build prepare`.
 - The build empties `dist` first, so a command that writes into `dist` has to run after `tsdown`.
 - If `package.json` points at your sources, run `tsdown` as a command of `prepack` itself, so that the [pack checks](#publishing-source-exports) run. Add a `prepack` if the module's `package.json` has none, as in a monorepo package that the root builds. A `prepack` that runs another script, such as `pnpm run build`, isn't checked: move that script's commands into `prepack`, and make the other script run `prepack`, as `"build": "pnpm run prepack"`.
@@ -312,10 +315,10 @@ Run your module's type-check script, and fix what it reports. [Errors from check
 
    ```bash
    pnpm dlx @arethetypeswrong/cli my-module-1.0.0.tgz --profile esm-only --format json > attw.json
-   jq -r '.analysis.problems[] | select(.kind == "InternalResolutionError") | "\(.moduleSpecifier) \(.fileName)"' attw.json | sort -u | cut -d' ' -f1 | uniq -c
+   jq -r '.analysis.problems[] | select(.kind == "InternalResolutionError" and .resolutionOption != "node10") | "\(.moduleSpecifier) \(.fileName)"' attw.json | sort -u | cut -d' ' -f1 | uniq -c
    ```
 
-   Check that each one is an alias that only a Nuxt app provides, such as `#app`, `#imports`, or `#build/my-module`. Aliases that your module, or a module it installs, adds to the app count too. Fix any other.
+   Check that each one is an alias that only a Nuxt app provides, such as `#app`, `#imports`, or `#build/my-module`. Aliases that your module, or a module it installs, adds to the app count too. Fix any other. The command leaves out `node10`, as the `esm-only` profile does.
 
 4. Run attw with those imports ignored:
 
@@ -335,7 +338,7 @@ Run your module's type-check script, and fix what it reports. [Errors from check
 
    If you vendor types, check the affected imports again in a separate TypeScript config with `skipLibCheck: false`. Extend the relevant generated Nuxt config, such as `.nuxt/tsconfig.app.json`, to keep aliases like `#app`. Look for errors in your package's declarations.
 
-[Checking the package](./3.develop-and-publish.md#checking-the-package) explains what attw reports for a module that is correct, and how to run step 4 on every build with tsdown's `attw` option. Finally, run your module's tests and its playground.
+[Checking the package](./3.develop-and-publish.md#checking-the-package) explains what attw reports, and tsdown's `attw` option. Finally, run your module's tests and its playground.
 
 ## Build messages
 
@@ -382,12 +385,7 @@ The build empties the output directory, and `tsdown --watch` removes the files t
 
 ### Stub builds
 
-`nuxt-module-build build --stub` and `nuxt-module-build prepare --stub` are removed.
-
-- With pnpm or Yarn 4, point `package.json` at your sources, as in [step 6](#step-6-choose-how-the-playground-loads-the-module), and remove the stub build from your scripts.
-- With npm, Yarn 3 or earlier, or bun, replace the stub build with `tsdown`, after `nuxt-module-build prepare`. Run `tsdown --watch` next to `nuxt dev playground`.
-
-[Step 7](#step-7-update-the-scripts) lists every change to the scripts.
+`nuxt-module-build build --stub` and `nuxt-module-build prepare --stub` are removed. [Step 6](#step-6-choose-how-the-playground-loads-the-module) says how the playground loads your module instead, and [step 7](#step-7-update-the-scripts) what replaces the stub build in your scripts. With `package.json` pointing at `dist`, run `tsdown --watch` next to `nuxt dev playground`.
 
 ### Preparing `.nuxt`
 
@@ -408,17 +406,13 @@ The build doesn't type check otherwise, so your own type check reports every oth
 
 ### Portability errors
 
-An export whose inferred type refers to a package that your module can't import by name can't be declared. Give each export that the message lists an explicit type annotation. When the value comes from a function that your module imports, annotate it with that function's return type:
+An export whose inferred type refers to a package that your module can't import by name can't be declared. Give each export that the message lists an explicit type annotation, such as the return type of the function that produces its value:
 
 ```ts
-// before
-export const handler = defineCachedHandler(...)
-
-// after
 export const handler: ReturnType<typeof defineCachedHandler> = defineCachedHandler(...)
 ```
 
-When `prepare` reports this, as a warning, run `nuxt-module-build prepare` again after the fix. [Errors that fail the build](./5.typescript.md#errors-that-fail-the-build) has more examples.
+For an export that is a function, annotate the function's return type instead. When `prepare` reports this, as a warning, run it again after the fix. [Errors that fail the build](./5.typescript.md#errors-that-fail-the-build) has more examples.
 
 ### Isolated declarations
 
