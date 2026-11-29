@@ -150,10 +150,12 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
     }
   }
   const walked = walkState(cwd)
+  const roots = new Set<string>()
   const reportUnloadableRoot = (file: string, loadedBy?: string) => {
-    if (!UNLOADABLE_RE.test(file)) {
+    if (roots.has(file) || !UNLOADABLE_RE.test(file) || !existsSync(file)) {
       return
     }
+    roots.add(file)
     const kind = file.endsWith('.vue') ? 'a single-file component' : 'JSX'
     found.push({ file: relative(cwd, file), line: 1, column: 1, ...loadedBy && { loadedBy }, message: `\`${relative(cwd, file)}\` is ${kind}, which Node cannot load (write it as \`.ts\`)` })
   }

@@ -754,6 +754,14 @@ describe('findModuleCodeIssues', () => {
         'The check stopped at these imports, so the files they import may have more of these problems:',
         '  - src/stats.ts:2:8 (loaded from source through `./stats` in `exports`): `./missing.ts` resolves to no file',
       ])
+
+      await writeFile(join(dir, 'src/Card.vue'), `<template><div /></template>\n`)
+      expect(list(findModuleCodeIssues(dir, ['./src/Card.vue'], []))).toEqual([
+        'src/Card.vue:1:1: `src/Card.vue` is a single-file component, which Node cannot load (write it as `.ts`)',
+      ])
+      expect(list(findModuleCodeIssues(dir, ['./src/view.tsx'], [], { entries: { view: './src/view.tsx' }, pkg, outDir: join(dir, 'dist') }))).toEqual([
+        'src/view.tsx:1:1: `src/view.tsx` is JSX, which Node cannot load (write it as `.ts`)',
+      ])
     }
     finally {
       await rm(dir, { recursive: true, force: true })
