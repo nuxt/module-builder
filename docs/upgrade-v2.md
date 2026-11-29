@@ -166,7 +166,8 @@ If you publish with pnpm or Yarn 4, point `exports`, `imports`, `main`, and `mod
 
 - `publishConfig.exports` and `publishConfig.imports` replace the top-level fields as a whole, so repeat every subpath, entry, and condition. A subpath written as a string stays a string.
 - The root export's `types` condition points at `.nuxt/module-builder/types.d.mts`, which `prepare` writes. So does an `imports` entry for `./dist/types.d.mts`.
-- Point each other subpath at its source, unless Node or a tool that can't read TypeScript loads it, such as a plain Vite app's `vite.config.ts`, an ESLint config, or a CLI. Keep such a subpath at `dist`. When nothing in the repository shows what loads a subpath, point it at its source, and check that [Node can load it](./7.exports.md#subpaths-that-node-loads-from-source).
+- Point each other subpath at its source, unless Node or a tool that can't read TypeScript loads it, such as a plain Vite app's `vite.config.ts`, an ESLint config, or a CLI. Keep such a subpath at `dist`. The entries that your playground, tests, or docs import are the ones that have to load with Node, so point a subpath at source only if you intend it to.
+- `prepare` and the build check every bundled entry that `exports` or `imports` points at source, imported or not, so expect a second list of findings at step 7 or step 8, and fix it as [step 4](#step-4-make-module-code-load-with-node) says.
 - [Which paths point at sources](./7.exports.md#which-paths-point-at-sources) shows how to write wildcard subpaths, subpaths with only `types`, and fields such as `style`.
 - If you kept `types` and `typesVersions` in step 3, move `types` into `publishConfig`, and leave `typesVersions` at the top level, pointing at `dist`.
 - Change each import in tests and the playground that reaches into `dist`, such as `../dist/runtime/providers/ipx`, to the same path under `src`, without an extension: `../src/runtime/providers/ipx`. Code that reads a built file's contents keeps reading `dist` ([Code that reaches into `dist`](./3.develop-and-publish.md#code-that-reaches-into-dist)).
@@ -180,7 +181,7 @@ If the playground's `nuxt.config` lists the module by its package name and `play
 
 In each script and CI workflow that runs the builder, change only the builder's commands, and keep every other command where it is:
 
-- `nuxt-module-build build`, `nuxt-module-build build .`, and `nuxt-module-build` on its own become `tsdown`, which takes no module directory. For a module in another directory, run `cd packages/my-module && tsdown`, or keep `nuxt-module-build build packages/my-module`.
+- `nuxt-module-build build`, `nuxt-module-build build .`, and `nuxt-module-build` with no subcommand become `tsdown`, which takes no module directory. For a module in another directory, run `cd packages/my-module && tsdown`, or keep `nuxt-module-build build packages/my-module`.
 - `nuxt-module-build build --stub`: if `package.json` points at your sources, remove it. If it points at `dist`, replace it with `tsdown`, after `nuxt-module-build prepare`.
 - `nuxt-module-build prepare --stub` becomes `nuxt-module-build prepare`.
 - A script that only ran the stub build, such as `"stub": "nuxt-module-build build --stub ."`, has nothing left to run: delete it, and remove it from the scripts that run it, such as `pnpm stub &&`, keeping their other commands.
