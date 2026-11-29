@@ -807,6 +807,25 @@ describe('sourceLoadedEntries', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  it('should share one value between every `*` of a target', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-shared-star-'))
+    try {
+      const files = { 'src/copies/a/copy-a.ts': 'copies/a', 'src/copies/a/copy-b.ts': 'copies/b' }
+      for (const file of Object.keys(files)) {
+        await mkdir(dirname(join(dir, file)), { recursive: true })
+        await writeFile(join(dir, file), `export {}\n`)
+      }
+      const entries = Object.fromEntries(Object.entries(files).map(([file, name]) => [name, `./${file}`]))
+      const pkg = { exports: { './copies/*': './src/copies/*/copy-*.ts' } }
+      expect(Object.fromEntries([...sourceLoadedEntries(dir, pkg, join(dir, 'dist'), entries)].map(([file, key]) => [relative(dir, file), key]))).toEqual({
+        'src/copies/a/copy-a.ts': '`./copies/*` in `exports`',
+      })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('deprecation checks', () => {

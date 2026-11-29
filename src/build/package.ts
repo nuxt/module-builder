@@ -3,7 +3,7 @@ import { basename, join, relative, resolve } from 'pathe'
 import { checkLegacyCJSPaths, checkLegacyDeclarationPaths, isLegacyPath } from '../legacy/package-paths.ts'
 import type { Diagnostic } from 'nostics'
 import { errors, warnings } from '../diagnostics.ts'
-import { DECLARATION_RE, isFile, isInside, isPlainObject, probe, readPackageJson, SCRIPT_RE, TYPESCRIPT_RE } from '../utils.ts'
+import { DECLARATION_RE, escapeRegExp, isFile, isInside, isPlainObject, probe, readPackageJson, SCRIPT_RE, TYPESCRIPT_RE } from '../utils.ts'
 import type { PackageJson } from '../utils.ts'
 
 /** The fields of `package.json` whose paths are checked for whether they can be published. */
@@ -242,9 +242,9 @@ export function selfReferencePaths(cwd: string, pkg: PackageJson, outDir: string
 /**
  * The bundled entries of `entries`, keyed by output name, that the `exports` or `imports` of
  * `pkg`, as it is on disk, load from source. Each file maps to the key that loads it, such as
- * `` `./utils` in `exports` ``. A key loads an entry when a target of it other than `types`
- * resolves to the entry's file or its directory, when a wildcard target can match the file,
- * or when a target outside `outDir` becomes the entry's output in `publishConfig`.
+ * `` `./utils` in `exports` ``. A key loads an entry when Node picks it for the subpath that
+ * reaches the entry, and one of its targets other than `types` resolves to the entry's file or
+ * its directory, or becomes the entry's output in `publishConfig`.
  */
 export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: string, entries: Record<string, string>): Map<string, string> {
   const found = new Map<string, string>()
@@ -256,13 +256,44 @@ export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: strin
       const outputs = (swapped.get(key) ?? []).map(target => resolve(cwd, target)).filter(target => isInside(outDir, target)).map(target => relative(outDir, target).replace(/(?:\.d)?\.[cm]?[jt]s$/, ''))
       for (const [name, entry] of Object.entries(entries)) {
         const file = resolve(cwd, entry)
-        if (sources.length && !found.has(file) && (outputs.includes(name) || sources.some(target => targetMatches(cwd, target, file)))) {
+        if (sources.length && !found.has(file) && (outputs.includes(name) || sources.some(target => targetReaches(cwd, target, file)))) {
           found.set(file, `\`${key}\` in \`${field}\``)
         }
       }
     }
   }
   return found
+}
+
+/**
+ * Whether `target` reaches `file`. Node replaces each `*` of a target with the same subpath, so a
+ * target with more than one `*` reaches the files that repeat one value.
+ */
+function targetReaches(cwd: string, target: string, file: string): boolean {
+  if (target.includes('*')) {
+    return entryCandidates(cwd, file).some(candidate => starValue(target, candidate) !== undefined)
+  }
+  if (target.endsWith('/')) {
+    const dir = target.slice(0, -1)
+    return entryCandidates(cwd, file).some(candidate => `${candidate}/`.startsWith(`${dir}/`))
+  }
+  return probe(resolve(cwd, target)) === file
+}
+
+/** The value that every `*` of `target` has for it to produce `candidate`. */
+function starValue(target: string, candidate: string): string | undefined {
+  const [first, ...rest] = target.split('*')
+  if (!rest.length) {
+    return undefined
+  }
+  const source = `${escapeRegExp(first!)}(.*)${rest.map((part, index) => `${index ? '\\1' : ''}${escapeRegExp(part)}`).join('')}`
+  return new RegExp(`^${source}$`).exec(candidate)?.[1]
+}
+
+/** The ways `package.json` can write the path of `file`: as it is, with `js` for `ts`, and without its extension. */
+function entryCandidates(cwd: string, file: string): string[] {
+  const path = `./${relative(cwd, file)}`
+  return [path, path.replace(/\.([cm]?)ts(x?)$/, '.$1js$2'), path.replace(SCRIPT_RE, '')]
 }
 
 function keyedTargets(field: 'exports' | 'imports', value: unknown): Map<string, string[]> {
@@ -281,18 +312,6 @@ function runtimeTargets(value: unknown): string[] {
     return value.flatMap(runtimeTargets)
   }
   return isPlainObject(value) ? Object.entries(value).flatMap(([condition, target]) => condition === 'types' ? [] : runtimeTargets(target)) : []
-}
-
-function targetMatches(cwd: string, target: string, file: string): boolean {
-  const star = target.indexOf('*')
-  if (star === -1 && !target.endsWith('/')) {
-    return probe(resolve(cwd, target)) === file
-  }
-  const prefix = star === -1 ? target : target.slice(0, star)
-  const suffix = star === -1 ? '' : target.slice(target.lastIndexOf('*') + 1)
-  const path = `./${relative(cwd, file)}`
-  const candidates = [path, path.replace(/\.([cm]?)ts(x?)$/, '.$1js$2'), path.replace(SCRIPT_RE, '')]
-  return candidates.some(candidate => candidate.length >= prefix.length + suffix.length && candidate.startsWith(prefix) && candidate.endsWith(suffix))
 }
 
 function exportTarget(target: unknown): string | undefined {
