@@ -910,6 +910,31 @@ describe('sourceLoadedEntries', () => {
     }
   })
 
+  it('should find an entry that `publishConfig` publishes under another output path', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-flattened-output-'))
+    try {
+      await mkdir(join(dir, 'src'), { recursive: true })
+      await writeFile(join(dir, 'src/thing.ts'), `export {}\n`)
+      const pkg = { exports: { './kit/*': './src/absent/*.ts' }, publishConfig: { exports: { './kit/*': './dist/*.mjs' } } }
+      expect([...sourceLoadedEntries(dir, pkg, join(dir, 'dist'), { thing: './src/thing.ts' })]).toEqual([[join(dir, 'src/thing.ts'), '`./kit/*` in `exports`']])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('should follow a directory target into the files of the directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-directory-target-'))
+    try {
+      await mkdir(join(dir, 'src/runtime'), { recursive: true })
+      await writeFile(join(dir, 'src/runtime/plugin.ts'), `export {}\n`)
+      expect([...sourceLoadedEntries(dir, { exports: { './runtime/': './src/runtime/' } }, join(dir, 'dist'), { plugin: './src/runtime/plugin.ts' })]).toEqual([[join(dir, 'src/runtime/plugin.ts'), '`./runtime/` in `exports`']])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('should follow a wildcard target to the file it resolves, not to its spelling', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-resolved-wildcard-'))
     try {
