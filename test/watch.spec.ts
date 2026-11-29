@@ -100,7 +100,7 @@ describe.concurrent('tsdown --watch', () => {
     }))
 
     it('should rewrite `module.json` when a file the module entry imports changes', inOrder(async () => {
-      await watcher.rebuild(() => writeFile(join(dir, 'src/runtime/name.ts'), `export const moduleName: string = 'changed-runtime'\n`))
+      await watcher.rebuild(() => writeFile(join(dir, 'src/runtime/name.ts'), `export const moduleName: string = 'changed-runtime'\n`), join(dir, 'src/runtime/name.ts'))
       expect(JSON.parse(await read(dist('module.json'))).name).toBe('changed-runtime')
     }))
 
@@ -119,13 +119,13 @@ describe.concurrent('tsdown --watch', () => {
 
     it('should rebuild when a file outside the runtime directory that a runtime file imports changes', inOrder(async () => {
       expect(await read(dist('shared.js'))).toContain('first')
-      await watcher.rebuild(() => writeFile(join(dir, 'src/shared.ts'), `export const shared: string = 'second'\n`))
+      await watcher.rebuild(() => writeFile(join(dir, 'src/shared.ts'), `export const shared: string = 'second'\n`), join(dir, 'src/shared.ts'))
       expect(await read(dist('shared.js'))).toContain('second')
     }))
 
     it('should remove the output of a deleted runtime file', inOrder(async () => {
       expect(exists(dist('runtime/removed.js'))).toBe(true)
-      await watcher.rebuild(() => rm(join(dir, 'src/runtime/removed.ts')))
+      await watcher.rebuild(() => rm(join(dir, 'src/runtime/removed.ts')), join(dir, 'src/runtime/removed.ts'))
       expect(exists(dist('runtime/removed.js'))).toBe(false)
       expect(exists(dist('runtime/removed.d.ts'))).toBe(false)
       expect(exists(dist('runtime/plugins/plugin.js'))).toBe(true)
@@ -140,7 +140,7 @@ describe.concurrent('tsdown --watch', () => {
     it('should rewrite `types.d.mts` when the module entry changes, and report sizes once per rebuild', inOrder(async () => {
       const seen = watcher.output().length
       const source = await read(dir, 'src/module.ts')
-      await watcher.rebuild(() => writeFile(join(dir, 'src/module.ts'), `${source}\nexport const rebuiltMarker: string = 'rebuilt'\n`))
+      await watcher.rebuild(() => writeFile(join(dir, 'src/module.ts'), `${source}\nexport const rebuiltMarker: string = 'rebuilt'\n`), join(dir, 'src/module.ts'))
       await settled()
       expect(await read(dist('types.d.mts'))).toContain('rebuiltMarker')
       expect(changed(seen)).toEqual(['src/module.ts'])
@@ -162,7 +162,7 @@ describe.concurrent('tsdown --watch', () => {
         await waitFor(() => /error/i.test(watcher.output().slice(seen)))
         await delay(1000)
         expect(await Promise.all(files.map(output => read(output)))).toEqual(before)
-        await watcher.rebuild(() => writeFile(join(dir, file), `${source}\nexport const recoveredMarker: string = 'recovered'\n`))
+        await watcher.rebuild(() => writeFile(join(dir, file), `${source}\nexport const recoveredMarker: string = 'recovered'\n`), join(dir, file))
         expect(await read(dist(recovered))).toContain('recoveredMarker')
       }))
     }
@@ -176,7 +176,7 @@ describe.concurrent('tsdown --watch', () => {
       await waitFor(() => /error/i.test(watcher.output().slice(seen)))
       await delay(1000)
       expect(await read(dist('runtime/components/TestMeSetup.d.vue.ts'))).toBe(before)
-      await watcher.rebuild(() => writeFile(file, source.replace('count: number', 'count: number, recovered?: boolean')))
+      await watcher.rebuild(() => writeFile(file, source.replace('count: number', 'count: number, recovered?: boolean')), file)
       expect(await read(dist('runtime/components/TestMeSetup.d.vue.ts'))).toContain('recovered')
     }))
 

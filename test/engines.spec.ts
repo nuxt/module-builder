@@ -205,11 +205,10 @@ describe.each(NATIVE)('the %s declaration engine', (engine) => {
     const watcher = watch(dir, [tsdownBin, '--watch'])
     try {
       await waitFor(() => watcher.builds() > 0, 120_000)
-      await watcher.rebuild(() => writeFile(join(dir, 'src/extra/math.ts'), `export function twice(value: number) {\n  return value * 2\n}\n\nexport const half = () => 'half' as const\n`))
-      expect(exists(dir, 'dist/extra/math.d.mts')).toBe(true)
-      expect(await read(dir, 'dist/extra/math.d.mts')).toContain('half: () => \'half\'')
-      await watcher.rebuild(() => writeFile(join(dir, 'src/utils.ts'), `export const myModuleUtils = () => {}\nexport const watched = 1 as const\n`))
-      expect(await read(dir, 'dist/utils.d.mts')).toContain('watched: 1')
+      await writeFile(join(dir, 'src/extra/math.ts'), `export function twice(value: number) {\n  return value * 2\n}\n\nexport const half = () => 'half' as const\n`)
+      await waitFor(async () => exists(dir, 'dist/extra/math.d.mts') && (await read(dir, 'dist/extra/math.d.mts')).includes('half: () => \'half\''), watcher.timeout(), 50)
+      await writeFile(join(dir, 'src/utils.ts'), `export const myModuleUtils = () => {}\nexport const watched = 1 as const\n`)
+      await waitFor(async () => (await read(dir, 'dist/utils.d.mts')).includes('watched: 1'), watcher.timeout(), 50)
     }
     finally {
       await watcher.stop()

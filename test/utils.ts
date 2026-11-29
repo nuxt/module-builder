@@ -214,10 +214,10 @@ export interface Watched {
    */
   timeout: () => number
   /**
-   * Runs `change`, then waits for the watcher to report `changed` as a change (when the fixture
-   * prints each one) and for the rebuild it starts to finish.
+   * Runs `change`, then waits for the watcher to report `changed` and for the build it starts
+   * after that report to finish.
    */
-  rebuild: (change: () => void | Promise<void>, changed?: string) => Promise<void>
+  rebuild: (change: () => void | Promise<void>, changed: string) => Promise<void>
   stop: () => Promise<void>
 }
 
@@ -244,8 +244,8 @@ export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed
     timeout,
     async rebuild(change, changed) {
       const seen = output.length
-      const before = builds()
       const limit = timeout()
+      const normalised = () => output.replaceAll('\\', '/')
       const within = async (check: () => boolean, what: string) => {
         try {
           await waitFor(check, limit, 50)
@@ -255,11 +255,10 @@ export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed
         }
       }
       await change()
-      if (changed) {
-        const reported = `Watched change: ${changed.replaceAll('\\', '/')}`
-        await within(() => output.slice(seen).replaceAll('\\', '/').includes(reported), `the watcher to report ${changed}`)
-      }
-      await within(() => builds() > before, `the rebuild after the change to finish`)
+      const reported = `Watched change: ${changed.replaceAll('\\', '/')}`
+      await within(() => normalised().slice(seen).includes(reported), `the watcher to report ${changed}`)
+      const from = seen + normalised().slice(seen).indexOf(reported) + reported.length
+      await within(() => /Rebuilt in \d+ms/.test(normalised().slice(from)), `the rebuild after ${changed} to finish`)
     },
     async stop() {
       result.kill()
