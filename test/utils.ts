@@ -202,7 +202,29 @@ export async function unresolvedSpecifiers(dir: string) {
   return failures
 }
 
-export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed = onTestFailed) {
+/** A running `tsdown --watch`, and the builds it reports. */
+export interface Watched {
+  /** Everything the process has printed so far. */
+  output: () => string
+  /** The builds the process has reported as finished. */
+  builds: () => number
+  /**
+   * How long to wait for the watcher to report a change or a rebuild: three times the longest
+   * build it has reported so far, and at least ten seconds.
+   */
+  timeout: () => number
+  /**
+   * Runs `change`, then waits for the watcher to report `changed` and for the build it starts
+   * after that report to finish.
+   */
+  rebuild: (change: () => void | Promise<void>, changed: string) => Promise<void>
+  stop: () => Promise<void>
+}
+
+/** A watcher that reports nothing for this long has not seen the change at all. */
+const MIN_TIMEOUT = 10_000
+
+export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed = onTestFailed): Watched {
   const result = exec('node', args, { nodeOptions: { cwd, env: { ...process.env, ...buildEnv } } })
   let output = ''
   onFailed(() => {
@@ -213,8 +235,31 @@ export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed
       output += chunk
     })
   }
+  const durations = () => [...output.matchAll(/Rebuilt in (\d+)ms/g)].map(([, ms]) => Number(ms))
+  const builds = () => durations().length
+  const timeout = () => Math.max(MIN_TIMEOUT, 3 * Math.max(0, ...durations()))
   return {
     output: () => output,
+    builds,
+    timeout,
+    async rebuild(change, changed) {
+      const seen = output.length
+      const limit = timeout()
+      const normalised = () => output.replaceAll('\\', '/')
+      const within = async (check: () => boolean, what: string) => {
+        try {
+          await waitFor(check, limit, 50)
+        }
+        catch {
+          throw new Error(`Waited ${limit}ms for ${what}`)
+        }
+      }
+      await change()
+      const reported = `Watched change: ${changed.replaceAll('\\', '/')}`
+      await within(() => normalised().slice(seen).includes(reported), `the watcher to report ${changed}`)
+      const from = seen + normalised().slice(seen).indexOf(reported) + reported.length
+      await within(() => /Rebuilt in \d+ms/.test(normalised().slice(from)), `the rebuild after ${changed} to finish`)
+    },
     async stop() {
       result.kill()
       await result.then(() => {}, () => {})
@@ -222,13 +267,13 @@ export function watch(cwd: string, args: string[], onFailed: typeof onTestFailed
   }
 }
 
-export async function waitFor(check: () => Promise<boolean> | boolean, timeout = 60_000) {
+export async function waitFor(check: () => Promise<boolean> | boolean, timeout = 60_000, interval = 250) {
   const end = Date.now() + timeout
   while (!await check()) {
     if (Date.now() > end) {
       throw new Error('Timed out')
     }
-    await delay(250)
+    await delay(interval)
   }
 }
 
