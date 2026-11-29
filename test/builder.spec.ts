@@ -282,7 +282,7 @@ export default {
     },
   })
   dirs.rootPaths = await withoutVue('root-paths', { files: { 'tsconfig.json': JSON.stringify({ ...JSON.parse(REFERENCES('./.nuxt/tsconfig.node.json')), compilerOptions: { paths: MY_PATHS } }) } })
-  const staleVue = (source: string) => source.replace(/\.pnpm\/vue@[^/]+\//g, '.pnpm/vue@0.0.0/')
+  const staleVue = (source: string) => source.replace(/(\.pnpm[^/]*)\/vue@[^/]+\//g, '$1/vue@0.0.0/')
   dirs.stale = await fixture('.temp-builder/stale', { config: PLUGIN, files: Object.fromEntries(['', '.app', '.node', '.server', '.shared'].map(part => [`.nuxt/tsconfig${part}.json`, staleVue])) })
   dirs.standalone = await withoutVue('standalone', { files: { 'src/runtime/components/Snippet.vue': `<script setup lang="ts">\ndefineProps<{ code?: string }>()\nconst example = '<script setup lang="ts" generic="T">'\n</script>\n\n<template>\n  <pre>{{ code ?? example }}</pre>\n</template>\n`, 'src/runtime/components/Commented.vue': `<!-- <script setup lang="ts" generic="T"> -->\n<script setup lang="ts">\ndefineProps<{ label: string }>()\n</script>\n\n<template>\n  <span>{{ label }}</span>\n</template>\n`, 'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, target: 'ESNext', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'preserve', allowImportingTsExtensions: true, noEmit: true }, include: ['src'] }) } })
 
