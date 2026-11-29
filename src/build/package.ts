@@ -258,14 +258,13 @@ export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: strin
       if (!sources.length) {
         continue
       }
-      const outputs = (swapped.get(key) ?? []).map(target => resolve(cwd, target)).filter(target => isInside(outDir, target)).map(target => relative(outDir, target).replace(/(?:\.d)?\.[cm]?[jt]s$/, ''))
       for (const [name, entry] of Object.entries(entries)) {
         const file = resolve(cwd, entry)
         if (found.has(file)) {
           continue
         }
         const { subpaths, anySubpath } = loadedSubpaths(key, sources, cwd, file)
-        const paths = [...subpaths, ...outputs.includes(name) ? [`./${name}`] : []]
+        const paths = [...subpaths, ...outputSubpaths(key, swapped.get(key) ?? [], cwd, outDir, name)]
         if (anySubpath || paths.some(path => importsKeyFor(keys, path) === key)) {
           found.set(file, `\`${key}\` in \`${field}\``)
         }
@@ -273,6 +272,27 @@ export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: strin
     }
   }
   return found
+}
+
+/** The subpaths of `key` whose targets in `outDir` produce the output named `name`. */
+function outputSubpaths(key: string, targets: string[], cwd: string, outDir: string, name: string): string[] {
+  const subpaths = new Set<string>()
+  for (const target of targets) {
+    const file = resolve(cwd, target)
+    if (!isInside(outDir, file)) {
+      continue
+    }
+    const output = `./${relative(outDir, file).replace(/(?:\.d)?\.[cm]?[jt]s$/, '')}`
+    if (output === `./${name}`) {
+      subpaths.add(key)
+      continue
+    }
+    const value = starValue(output, `./${name}`)
+    if (value !== undefined) {
+      subpaths.add(key.replaceAll('*', value))
+    }
+  }
+  return [...subpaths]
 }
 
 /** The subpaths of `key` whose source targets reach `file`, and whether a target reaches it at every subpath. */

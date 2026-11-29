@@ -754,6 +754,27 @@ describe('findModuleCodeIssues', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  it('should report a file that module code and a bundled entry both import once, as module code', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-shared-source-'))
+    try {
+      await mkdir(join(dir, 'src'))
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'fixture', type: 'module', exports: { '.': './src/module.ts', './stats': './src/stats.ts' } }))
+      await writeFile(join(dir, 'src/module.ts'), `import { shared } from './shared.ts'\nexport default shared\n`)
+      await writeFile(join(dir, 'src/shared.ts'), `export enum Shared { On }\n`)
+      await writeFile(join(dir, 'src/stats.ts'), `import { shared } from './shared.ts'\nimport { helper } from './helper'\nexport default [shared, helper]\n`)
+      await writeFile(join(dir, 'src/helper.ts'), `export const helper = 1\n`)
+      const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
+      const bundled = { entries: { module: './src/module.ts', stats: './src/stats.ts' }, pkg, outDir: join(dir, 'dist') }
+      expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [], bundled))).toEqual([
+        'src/shared.ts:1:1: `enum` (use an `as const` object and a union type of its values)',
+        'src/stats.ts:2:24 (loaded from source through `./stats` in `exports`): `./helper` (use `./helper.ts`)',
+      ])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('sourceLoadedEntries', () => {
@@ -834,6 +855,42 @@ describe('sourceLoadedEntries', () => {
         'src/shadowed/file.ts': '`./shadowed/*` in `exports`',
         'src/blocked/open.ts': '`./blocked/*` in `exports`',
       })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('should find an entry that `publishConfig` loads from source at a subpath other than its output name', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-swapped-subpath-'))
+    try {
+      const files = { 'src/thing.ts': 'thing', 'src/other.ts': 'other' }
+      for (const file of Object.keys(files)) {
+        await mkdir(dirname(join(dir, file)), { recursive: true })
+        await writeFile(join(dir, file), `export {}\n`)
+      }
+      const entries = Object.fromEntries(Object.entries(files).map(([file, name]) => [name, `./${file}`]))
+      const pkg = {
+        exports: { './deep/thing': './src/absent.ts' },
+        imports: { '#other': './src/absent.ts' },
+        publishConfig: { exports: { './deep/thing': './dist/thing.mjs' }, imports: { '#other': './dist/other.mjs' } },
+      }
+      expect(Object.fromEntries([...sourceLoadedEntries(dir, pkg, join(dir, 'dist'), entries)].map(([file, key]) => [relative(dir, file), key]))).toEqual({
+        'src/thing.ts': '`./deep/thing` in `exports`',
+        'src/other.ts': '`#other` in `imports`',
+      })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('should find an entry that a wildcard target without a `*` loads from source', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-starless-target-'))
+    try {
+      await mkdir(join(dir, 'src'), { recursive: true })
+      await writeFile(join(dir, 'src/starless.ts'), `export {}\n`)
+      expect([...sourceLoadedEntries(dir, { exports: { './starless/*': './src/starless.ts' } }, join(dir, 'dist'), { starless: './src/starless.ts' })]).toEqual([[join(dir, 'src/starless.ts'), '`./starless/*` in `exports`']])
     }
     finally {
       await rm(dir, { recursive: true, force: true })
