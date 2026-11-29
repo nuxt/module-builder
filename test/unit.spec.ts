@@ -902,6 +902,24 @@ describe('sourceLoadedEntries', () => {
     }
   })
 
+  it('should follow a wildcard target to the file it resolves, not to its spelling', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-resolved-wildcard-'))
+    try {
+      await mkdir(join(dir, 'src/wild'), { recursive: true })
+      await writeFile(join(dir, 'src/wild/a.ts'), `export {}\n`)
+      await writeFile(join(dir, 'src/wild/b.js'), `export {}\n`)
+      await writeFile(join(dir, 'src/wild/b.ts'), `export {}\n`)
+      const entries = { a: './src/wild/a.ts', b: './src/wild/b.ts' }
+      const pkg = { exports: { './wild/*': './src/wild/*.js' } }
+      expect(Object.fromEntries([...sourceLoadedEntries(dir, pkg, join(dir, 'dist'), entries)].map(([file, key]) => [relative(dir, file), key]))).toEqual({
+        'src/wild/a.ts': '`./wild/*` in `exports`',
+      })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('should share one value between every `*` of a target', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-shared-star-'))
     try {

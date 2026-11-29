@@ -306,7 +306,7 @@ function loadedSubpaths(key: string, targets: string[], cwd: string, file: strin
       subpaths.add(key)
       continue
     }
-    const values = entryCandidates(cwd, file).map(candidate => starValue(target, candidate)).filter(value => value !== undefined)
+    const values = starValues(cwd, target, file)
     if (!values.length) {
       return { subpaths: [], anySubpath: true }
     }
@@ -318,18 +318,30 @@ function loadedSubpaths(key: string, targets: string[], cwd: string, file: strin
 }
 
 /**
- * Whether `target` reaches `file`. Node replaces each `*` of a target with the same subpath, so a
- * target with more than one `*` reaches the files that repeat one value.
+ * Whether `target` reaches `file`, after Node replaces each `*` of the target with the same
+ * subpath and resolves the result as an import.
  */
 function targetReaches(cwd: string, target: string, file: string): boolean {
   if (target.includes('*')) {
-    return entryCandidates(cwd, file).some(candidate => starValue(target, candidate) !== undefined)
+    return starValues(cwd, target, file).length > 0
   }
   if (target.endsWith('/')) {
     const dir = target.slice(0, -1)
     return entryCandidates(cwd, file).some(candidate => `${candidate}/`.startsWith(`${dir}/`))
   }
   return probe(resolve(cwd, target)) === file
+}
+
+/** The values of `*`, each substituted for every `*` of `target`, that resolve to `file`. */
+function starValues(cwd: string, target: string, file: string): string[] {
+  const values = new Set<string>()
+  for (const candidate of entryCandidates(cwd, file)) {
+    const value = starValue(target, candidate)
+    if (value !== undefined && probe(resolve(cwd, target.replaceAll('*', value))) === file) {
+      values.add(value)
+    }
+  }
+  return [...values]
 }
 
 /** The value that every `*` of `target` has for it to produce `candidate`. */
