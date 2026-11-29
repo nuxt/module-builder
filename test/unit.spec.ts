@@ -703,9 +703,11 @@ describe('findModuleCodeIssues', () => {
           './vite': { types: './src/vite.ts', import: './src/vite.ts' },
           './built': { types: './src/built.ts', import: './dist/built.mjs' },
           './ok': './src/ok.ts',
+          './view': './src/view.tsx',
+          './built-jsx': { types: './src/built-jsx.tsx', import: './dist/built-jsx.mjs' },
         },
         publishConfig: {
-          exports: { '.': './dist/module.mjs', './stats': './dist/stats.mjs', './kit/*': './dist/kit/*', './vite': './dist/vite.mjs', './built': './dist/built.mjs', './ok': './dist/ok.mjs' },
+          exports: { '.': './dist/module.mjs', './stats': './dist/stats.mjs', './kit/*': './dist/kit/*', './vite': './dist/vite.mjs', './built': './dist/built.mjs', './ok': './dist/ok.mjs', './view': './dist/view.mjs', './built-jsx': './dist/built-jsx.mjs' },
         },
       }))
       await writeFile(join(dir, 'src/module.ts'), `export default {}\n`)
@@ -719,8 +721,10 @@ describe('findModuleCodeIssues', () => {
       await writeFile(join(dir, 'src/ok.ts'), `import data from './data.json' with { type: 'json' }\nimport { tail } from './tail.ts'\nexport default [data, tail]\n`)
       await writeFile(join(dir, 'src/tail.ts'), `export const tail = 1\n`)
       await writeFile(join(dir, 'src/unexported.ts'), `import data from './data.json'\nexport default data\n`)
+      await writeFile(join(dir, 'src/view.tsx'), `export const value = 1\n`)
+      await writeFile(join(dir, 'src/built-jsx.tsx'), `export const value = 1\n`)
       const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
-      const entries = { module: './src/module.ts', stats: './src/stats.ts', kit: './src/kit/index.ts', vite: './src/vite.ts', built: './src/built.ts', ok: './src/ok.ts', unexported: './src/unexported.ts' }
+      const entries = { module: './src/module.ts', stats: './src/stats.ts', kit: './src/kit/index.ts', vite: './src/vite.ts', built: './src/built.ts', ok: './src/ok.ts', unexported: './src/unexported.ts', view: './src/view.tsx', builtJsx: './src/built-jsx.tsx' }
       expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [join(dir, 'src/runtime')], { entries, pkg, outDir: join(dir, 'dist') }))).toEqual([
         'src/built.ts:2:24: `./helper` (use `./helper.ts`)',
         'src/helper.ts:1:1 (loaded from source through `./stats` in `exports`): `enum` (use an `as const` object and a union type of its values)',
@@ -728,6 +732,7 @@ describe('findModuleCodeIssues', () => {
         'src/runtime/plugin.ts:1:28 (imported by src/stats.ts:3, loaded from source through `./stats` in `exports`): `#app` only exists in a Nuxt app (move the code that uses it into a runtime file the module adds, or import types only)',
         'src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
         'src/stats.ts:2:24 (loaded from source through `./stats` in `exports`): `./helper` (use `./helper.ts`)',
+        'src/view.tsx:1:1 (loaded from source through `./view` in `exports`): `src/view.tsx` is JSX, which Node cannot load (write it as `.ts`)',
         'src/vite.ts:1:1 (loaded from source through `./vite` in `exports`): `namespace` (use plain exports or an object)',
         'src/vite.ts:2:35 (loaded from source through `./vite` in `exports`): parameter property (declare the field and assign it in the constructor)',
       ])

@@ -105,7 +105,7 @@ export interface BundledEntries {
  * them. Files in `runtimeDirs` that are not imported this way are left to the build.
  *
  * The `bundled` entries that `exports` or `imports` load from source are checked in the same
- * way. The others are loaded from `outDir`, once built, so they only need the extensions of
+ * way, and an entry that is itself a `.tsx` or `.vue` file is reported, as Node loads neither. The others are loaded from `outDir`, once built, so they only need the extensions of
  * their relative imports outside `runtimeDirs`.
  */
 export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs: string[], bundled?: BundledEntries): ModuleCodeIssue[] {
@@ -150,10 +150,21 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
     }
   }
   const walked = walkState(cwd)
+  const reportUnloadableRoot = (file: string, loadedBy?: string) => {
+    if (!UNLOADABLE_RE.test(file)) {
+      return
+    }
+    const kind = file.endsWith('.vue') ? 'a single-file component' : 'JSX'
+    found.push({ file: relative(cwd, file), line: 1, column: 1, ...loadedBy && { loadedBy }, message: `\`${relative(cwd, file)}\` is ${kind}, which Node cannot load (write it as \`.ts\`)` })
+  }
+  for (const entry of entries) {
+    reportUnloadableRoot(resolve(cwd, entry))
+  }
   walkSources(cwd, entries, visit(), walked)
   const otherEntries = Object.values(bundled?.entries ?? {})
   const sourceLoaded = bundled ? sourceLoadedEntries(cwd, bundled.pkg, bundled.outDir, bundled.entries) : new Map<string, string>()
   for (const [file, loadedBy] of sourceLoaded) {
+    reportUnloadableRoot(file, loadedBy)
     walkSources(cwd, [file], visit(loadedBy), walked)
   }
   walkSources(cwd, otherEntries, (file, analysis) => {
