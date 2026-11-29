@@ -283,7 +283,7 @@ export const warningCodes = {
   },
   NUXT_MB_C0303: {
     why: (p: { groups: Array<[path: string, files: number]> }): string => `No project that \`tsconfig.json\` references includes these TypeScript files, so \`vue-tsc -b\` does not type check them: ${p.groups.map(([path, files]) => path.endsWith('/') ? `\`${path}\` (${files} ${files === 1 ? 'file' : 'files'})` : `\`${path}\``).join(', ')}.`,
-    fix: 'Reference a tsconfig that includes them, such as a `tsconfig.test.json` for tests and config files, or add them to the `exclude` of `tsconfig.json`.',
+    fix: 'To type check them, reference a tsconfig that includes them, such as a `tsconfig.test.json`. Otherwise, add them to the `exclude` of `tsconfig.json`.',
     docs: '#tests-and-config-files',
   },
   NUXT_MB_C0305: {

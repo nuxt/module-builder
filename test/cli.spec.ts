@@ -1374,6 +1374,7 @@ describe('tsdown configs', () => {
     expect(expectBuilt(`${shape}:prepare`)).not.toContain('ERROR')
     expect(exists(dirs[shape]!, '.nuxt/tsconfig.json')).toBe(true)
     expect(exists(dirs[shape]!, '.nuxt/module-builder/types.d.mts')).toBe(true)
+    expect(JSON.parse(await read(dirs[shape]!, '.nuxt/tsconfig.app.json')).include).toContain('../src/shared')
     expectBuilt(shape)
     const out = join(dirs[shape]!, outDir)
     expect(await read(out, 'shared/value.mjs')).toContain(`from "./other.mjs"`)
