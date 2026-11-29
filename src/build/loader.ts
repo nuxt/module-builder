@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { dirname, join, relative, resolve } from 'pathe'
+import { basename, dirname, join, relative, resolve } from 'pathe'
 import { createPathsMatcher, getTsconfig } from 'get-tsconfig'
 import type { Diagnostic } from 'nostics'
 import type { Expression, ImportDeclaration, ObjectExpression, TSGlobalDeclaration, TSModuleDeclaration } from '@oxc-project/types'
@@ -133,8 +133,10 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
       if (VIRTUAL_ALIAS_RE.test(specifier)) {
         issue(location, `\`${specifier}\` only exists in a Nuxt app (move the code that uses it into a runtime file the module adds, or import types only)`)
       }
-      if (JSON_RE.test(typeof resolution === 'object' ? resolution.file : specifier) && !json) {
-        issue(location, `\`${specifier}\` is JSON (use \`import pkg from '${specifier}' with { type: 'json' }\` and read \`pkg.version\`; destructuring \`pkg\` bundles the whole file)`)
+      const target = typeof resolution === 'object' ? resolution.file : specifier
+      if (JSON_RE.test(target) && !json) {
+        const [name, read] = basename(target) === 'package.json' ? ['pkg', '`pkg.version`'] : ['data', 'properties from `data`']
+        issue(location, `\`${specifier}\` is JSON (use \`import ${name} from '${specifier}' with { type: 'json' }\` and read ${read}; destructuring \`${name}\` bundles the whole file)`)
       }
       if (typeof resolution !== 'object') {
         continue

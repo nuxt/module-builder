@@ -548,9 +548,9 @@ describe('findModuleCodeIssues', () => {
       expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [join(dir, 'src/runtime')]))).toEqual([
         'src/module.ts:1:18: `./runtime/Card.vue` is a single-file component, which Node cannot load (move the value the module needs into a `.ts` file, or use `import type`)',
         'src/module.ts:3:23: `./runtime/label` is JSX, which Node cannot load (move the value the module needs into a `.ts` file, or use `import type`)',
-        'src/module.ts:4:18: `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
-        'src/module.ts:6:28: `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
-        'src/module.ts:12:33: `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'src/module.ts:4:18: `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
+        'src/module.ts:6:28: `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
+        'src/module.ts:12:33: `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
       ])
     }
     finally {
@@ -724,9 +724,9 @@ describe('findModuleCodeIssues', () => {
       expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [join(dir, 'src/runtime')], { entries, pkg, outDir: join(dir, 'dist') }))).toEqual([
         'src/built.ts:2:24: `./helper` (use `./helper.ts`)',
         'src/helper.ts:1:1 (loaded from source through `./stats` in `exports`): `enum` (use an `as const` object and a union type of its values)',
-        'src/kit/index.ts:1:18 (loaded from source through `./kit/*` in `exports`): `../data.json` is JSON (use `import pkg from \'../data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'src/kit/index.ts:1:18 (loaded from source through `./kit/*` in `exports`): `../data.json` is JSON (use `import data from \'../data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
         'src/runtime/plugin.ts:1:28 (imported by src/stats.ts:3, loaded from source through `./stats` in `exports`): `#app` only exists in a Nuxt app (move the code that uses it into a runtime file the module adds, or import types only)',
-        'src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
         'src/stats.ts:2:24 (loaded from source through `./stats` in `exports`): `./helper` (use `./helper.ts`)',
         'src/vite.ts:1:1 (loaded from source through `./vite` in `exports`): `namespace` (use plain exports or an object)',
         'src/vite.ts:2:35 (loaded from source through `./vite` in `exports`): parameter property (declare the field and assign it in the constructor)',
@@ -734,7 +734,7 @@ describe('findModuleCodeIssues', () => {
 
       const message = moduleCodeError(dir, findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries: { stats: './src/stats.ts' }, pkg, outDir: join(dir, 'dist') })).message.split('\n')
       expect(message[0]).toContain('Module code, and the bundled entries that `package.json` points at as source, have to load with Node, which strips types and resolves imports as written:')
-      expect(message).toContain('  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)')
+      expect(message).toContain('  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)')
 
       expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries, pkg: { ...pkg, exports: pkg.publishConfig.exports, publishConfig: undefined }, outDir: join(dir, 'dist') }))).toEqual([
         'src/built.ts:2:24: `./helper` (use `./helper.ts`)',
@@ -745,7 +745,7 @@ describe('findModuleCodeIssues', () => {
       await writeFile(join(dir, 'src/stats.ts'), `import data from './data.json'\nimport './missing.ts'\nexport default data\n`)
       expect(moduleCodeError(dir, findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries: { module: './src/module.ts', stats: './src/stats.ts' }, pkg, outDir: join(dir, 'dist') })).message.split('\n').slice(1)).toEqual([
         '  - src/module.ts:1:1: `enum` (use an `as const` object and a union type of its values)',
-        '  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        '  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import data from \'./data.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
         'The check stopped at these imports, so the files they import may have more of these problems:',
         '  - src/stats.ts:2:8 (loaded from source through `./stats` in `exports`): `./missing.ts` resolves to no file',
       ])

@@ -1274,7 +1274,7 @@ describe('a module whose code Node cannot load', () => {
       const output = withoutGuide(expectFailed(name))
       expect(output, name).toContain('Module code, and the bundled entries that `package.json` points at as source, have to load with Node')
       expect(output, name).toContain([
-        '  - src/stats.ts:1:22 (loaded from source through `./stats` in `exports`): `./registry.json` is JSON (use `import pkg from \'./registry.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        '  - src/stats.ts:1:22 (loaded from source through `./stats` in `exports`): `./registry.json` is JSON (use `import data from \'./registry.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
         '  - src/vite.ts:2:23: `./stats` (use `./stats.ts`)',
       ].join('\n'))
       expect(output, name).not.toContain('src/vite.ts:1:')
