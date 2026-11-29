@@ -105,7 +105,7 @@ export async function prepareModule(cwd: string, prepareConfig?: PrepareConfig, 
   const { config, outDir, pkg } = prepareConfig ?? await loadPrepareConfig(cwd)
   const runtimeDirs = [resolve(cwd, 'src/runtime'), ...config.directories.map(directory => directory.srcDir)]
   const entries = bundledEntries(cwd, config)
-  assertLoadableModuleCode(cwd, [entries.module], runtimeDirs, Object.values(entries))
+  assertLoadableModuleCode(cwd, [entries.module], runtimeDirs, { entries, pkg, outDir })
   const entryPath = resolve(cwd, entries.module)
   const moduleExports = await importModule(entryPath, { cwd })
   const nuxtModule = (moduleExports.default ?? moduleExports) as NuxtModule

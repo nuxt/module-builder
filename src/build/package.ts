@@ -3,7 +3,7 @@ import { basename, join, relative, resolve } from 'pathe'
 import { checkLegacyCJSPaths, checkLegacyDeclarationPaths, isLegacyPath } from '../legacy/package-paths.ts'
 import type { Diagnostic } from 'nostics'
 import { errors, warnings } from '../diagnostics.ts'
-import { DECLARATION_RE, isFile, isInside, readPackageJson, TYPESCRIPT_RE } from '../utils.ts'
+import { DECLARATION_RE, escapeRegExp, isFile, isInside, isPlainObject, probe, readPackageJson, SCRIPT_RE, TYPESCRIPT_RE } from '../utils.ts'
 import type { PackageJson } from '../utils.ts'
 
 /** The fields of `package.json` whose paths are checked for whether they can be published. */
@@ -237,6 +237,145 @@ export function selfReferencePaths(cwd: string, pkg: PackageJson, outDir: string
     }
   }
   return paths
+}
+
+/**
+ * The bundled entries of `entries`, keyed by output name, that the `exports` or `imports` of
+ * `pkg`, as it is on disk, load from source. Each file maps to the key that loads it, such as
+ * `` `./utils` in `exports` ``. A key loads an entry when Node picks it for the subpath that
+ * reaches the entry, and one of its targets other than `types` resolves to the entry's file or
+ * its directory, or becomes the entry's output in `publishConfig`.
+ */
+export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: string, entries: Record<string, string>): Map<string, string> {
+  const found = new Map<string, string>()
+  const published = publishedPackage(pkg)
+  for (const field of ['exports', 'imports'] as const) {
+    const targets = keyedTargets(field, pkg[field])
+    const keys = [...targets.keys()]
+    const swapped = keyedTargets(field, published[field])
+    for (const [key, values] of targets) {
+      const sources = values.filter(target => target.startsWith('./') && !DECLARATION_RE.test(target) && !isInside(outDir, resolve(cwd, target)))
+      if (!sources.length) {
+        continue
+      }
+      for (const [name, entry] of Object.entries(entries)) {
+        const file = resolve(cwd, entry)
+        if (found.has(file)) {
+          continue
+        }
+        const { subpaths, anySubpath } = loadedSubpaths(key, sources, cwd, file)
+        const paths = [...subpaths, ...outputSubpaths(key, swapped.get(key) ?? [], cwd, outDir, name)]
+        if (anySubpath || paths.some(path => importsKeyFor(keys, path) === key)) {
+          found.set(file, `\`${key}\` in \`${field}\``)
+        }
+      }
+    }
+  }
+  return found
+}
+
+/** The subpaths of `key` whose targets in `outDir` produce the output named `name`. */
+function outputSubpaths(key: string, targets: string[], cwd: string, outDir: string, name: string): string[] {
+  const subpaths = new Set<string>()
+  for (const target of targets) {
+    const file = resolve(cwd, target)
+    if (!isInside(outDir, file)) {
+      continue
+    }
+    const output = `./${relative(outDir, file).replace(/(?:\.d)?\.[cm]?[jt]s$/, '')}`
+    if (output === `./${name}`) {
+      subpaths.add(key)
+      continue
+    }
+    const value = starValue(output, `./${name}`)
+    if (value !== undefined) {
+      subpaths.add(key.replaceAll('*', value))
+    }
+  }
+  return [...subpaths]
+}
+
+/** The subpaths of `key` whose source targets reach `file`, and whether a target reaches it at every subpath. */
+function loadedSubpaths(key: string, targets: string[], cwd: string, file: string): { subpaths: string[], anySubpath: boolean } {
+  const subpaths = new Set<string>()
+  for (const target of targets) {
+    if (!targetReaches(cwd, target, file)) {
+      continue
+    }
+    if (!key.includes('*')) {
+      subpaths.add(key)
+      continue
+    }
+    const values = starValues(cwd, target, file)
+    if (!values.length) {
+      return { subpaths: [], anySubpath: true }
+    }
+    for (const value of values) {
+      subpaths.add(key.replaceAll('*', value))
+    }
+  }
+  return { subpaths: [...subpaths], anySubpath: false }
+}
+
+/**
+ * Whether `target` reaches `file`, after Node replaces each `*` of the target with the same
+ * subpath and resolves the result as an import.
+ */
+function targetReaches(cwd: string, target: string, file: string): boolean {
+  if (target.includes('*')) {
+    return starValues(cwd, target, file).length > 0
+  }
+  if (target.endsWith('/')) {
+    const dir = target.slice(0, -1)
+    return entryCandidates(cwd, file).some(candidate => `${candidate}/`.startsWith(`${dir}/`))
+  }
+  return probe(resolve(cwd, target)) === file
+}
+
+/** The values of `*`, each substituted for every `*` of `target`, that resolve to `file`. */
+function starValues(cwd: string, target: string, file: string): string[] {
+  const values = new Set<string>()
+  for (const candidate of entryCandidates(cwd, file)) {
+    const value = starValue(target, candidate)
+    if (value !== undefined && probe(resolve(cwd, target.replaceAll('*', value))) === file) {
+      values.add(value)
+    }
+  }
+  return [...values]
+}
+
+/** The value every `*` of `target` needs for it to produce `candidate`. As in Node, a `*` matches at least one character. */
+function starValue(target: string, candidate: string): string | undefined {
+  const [first, ...rest] = target.split('*')
+  if (!rest.length) {
+    return undefined
+  }
+  const source = `${escapeRegExp(first!)}(.*)${rest.map((part, index) => `${index ? '\\1' : ''}${escapeRegExp(part)}`).join('')}`
+  return new RegExp(`^${source}$`).exec(candidate)?.[1] || undefined
+}
+
+/** The ways `package.json` can write the path of `file`: as it is, with `js` for `ts`, and without its extension. */
+function entryCandidates(cwd: string, file: string): string[] {
+  const path = `./${relative(cwd, file)}`
+  return [path, path.replace(/\.([cm]?)ts(x?)$/, '.$1js$2'), path.replace(SCRIPT_RE, '')]
+}
+
+function keyedTargets(field: 'exports' | 'imports', value: unknown): Map<string, string[]> {
+  const keyed = isPlainObject(value) ? Object.entries(value).filter(([key]) => key.startsWith(field === 'exports' ? '.' : '#')) : []
+  if (field === 'exports' && !keyed.length && value !== undefined) {
+    return new Map([['.', runtimeTargets(value)]])
+  }
+  return new Map(keyed.map(([key, target]) => [key, runtimeTargets(target)]))
+}
+
+function runtimeTargets(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value]
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap(runtimeTargets)
+  }
+  return isPlainObject(value) ? Object.entries(value).flatMap(([condition, target]) => condition === 'types' ? [] : runtimeTargets(target)) : []
 }
 
 function exportTarget(target: unknown): string | undefined {

@@ -140,7 +140,7 @@ function reportReplacedPaths(cwd: string, tsconfigs: TsconfigResolver) {
 export async function prepareBuild(plan: BuildPlan, { keepOutput }: { keepOutput: boolean }): Promise<void> {
   const { cwd, outDir, entries, runtimeDirs } = plan
   await plan.config.callHook?.('build:before', plan)
-  assertLoadableModuleCode(cwd, [entries.module], runtimeDirs, Object.values(entries))
+  assertLoadableModuleCode(cwd, [entries.module], runtimeDirs, { entries, pkg: plan.pkg, outDir })
   if (!keepOutput) {
     await rm(outDir, { recursive: true, force: true })
   }

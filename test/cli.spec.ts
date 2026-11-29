@@ -335,6 +335,25 @@ export type { Kit } from './kit'
     },
   })
 
+  dirs.sourceEntries = await fixture('.temp-cli/source-entries', {
+    from,
+    config: `export default {\n  plugins: [builder({ entries: ['./src/utils', './src/stats', './src/vite'] })],\n}\n`,
+    pkg: ({ typesVersions: _, ...pkg }) => ({
+      ...pkg,
+      exports: { '.': { types: './.nuxt/module-builder/types.d.mts', default: './src/module.ts' }, './utils': './src/utils.ts', './stats': './src/stats.ts', './vite': './dist/vite.mjs' },
+      main: './src/module.ts',
+      publishConfig: {
+        exports: { '.': { types: './dist/types.d.mts', default: './dist/module.mjs' }, './utils': './dist/utils.mjs', './stats': './dist/stats.mjs', './vite': './dist/vite.mjs' },
+        main: './dist/module.mjs',
+      },
+    }),
+    files: {
+      'src/registry.json': `{ "scripts": [] }\n`,
+      'src/stats.ts': `import registry from './registry.json'\n\nexport const stats = (): number => registry.scripts.length\n`,
+      'src/vite.ts': `import registry from './registry.json'\nimport { stats } from './stats'\n\nexport const vite = (): number => registry.scripts.length + stats()\n`,
+    },
+  })
+
   dirs.unloadableDist = await fixture('.temp-cli/unloadable-dist', {
     from,
     module: source => `${source}\nif (new URL(import.meta.url).pathname.endsWith('.mjs')) {\n  throw new Error('fails once built')\n}\n`,
@@ -670,6 +689,8 @@ export type { Kit } from './kit'
     step('unloadable', cli(['build', dirs.unloadable])),
     step('unloadable:prepare', cli(['prepare', dirs.unloadable])),
     step('unloadableDist', cli(['build', dirs.unloadableDist])),
+    step('sourceEntries', cli(['build', dirs.sourceEntries])),
+    step('sourceEntries:prepare', cli(['prepare', dirs.sourceEntries])),
     step('isolatedError', cli(['build', dirs.isolatedError])),
     step('typeError', cli(['build', dirs.typeError])),
     step('vueError', cli(['build', dirs.vueError])),
@@ -1246,6 +1267,19 @@ describe('a module whose code Node cannot load', () => {
       expect(output, name).not.toContain(`:${line + 3}:`)
     }
     expect(exists(dirs.unloadable!, 'dist')).toBe(false)
+  })
+
+  it('should fail to build and prepare when a bundled entry that `exports` loads from source imports JSON without an import attribute', () => {
+    for (const name of ['sourceEntries', 'sourceEntries:prepare']) {
+      const output = withoutGuide(expectFailed(name))
+      expect(output, name).toContain('Module code, and the bundled entries that `package.json` points at as source, have to load with Node')
+      expect(output, name).toContain([
+        '  - src/stats.ts:1:22 (loaded from source through `./stats` in `exports`): `./registry.json` is JSON (use `import data from \'./registry.json\' with { type: \'json\' }` and read properties from `data`; destructuring `data` bundles the whole file)',
+        '  - src/vite.ts:2:23: `./stats` (use `./stats.ts`)',
+      ].join('\n'))
+      expect(output, name).not.toContain('src/vite.ts:1:')
+    }
+    expect(exists(dirs.sourceEntries!, 'dist')).toBe(false)
   })
 
   it('should fail and remove the output when the built module cannot be loaded', () => {

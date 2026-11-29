@@ -47,10 +47,15 @@ export interface BundledPackage {
 export const errorCodes = {
   NUXT_MB_B0001: {
     why: (p: { issues: ModuleCodeIssue[] }): string => {
-      const line = ({ file, line, column, importedBy, message }: ModuleCodeIssue) => `  - ${file}:${line}:${column}${importedBy ? ` (imported by ${importedBy})` : ''}: ${message}`
+      const line = ({ file, line, column, importedBy, loadedBy, message }: ModuleCodeIssue) => {
+        const context = [...importedBy ? [`imported by ${importedBy}`] : [], ...loadedBy ? [`loaded from source through ${loadedBy}`] : []]
+        return `  - ${file}:${line}:${column}${context.length ? ` (${context.join(', ')})` : ''}: ${message}`
+      }
       const unfollowed = p.issues.filter(issue => issue.unfollowed)
       return [
-        'Module code has to load with Node, which strips types and resolves imports as written:',
+        p.issues.some(issue => issue.loadedBy)
+          ? 'Module code, and the bundled entries that `package.json` points at as source, have to load with Node, which strips types and resolves imports as written:'
+          : 'Module code has to load with Node, which strips types and resolves imports as written:',
         ...new Set(p.issues.filter(issue => !issue.unfollowed).map(line)),
         ...unfollowed.length ? ['The check stopped at these imports, so the files they import may have more of these problems:', ...new Set(unfollowed.map(line))] : [],
       ].join('\n')
