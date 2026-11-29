@@ -229,6 +229,12 @@ export default {
     },
   })
   dirs.serverImports = await serverImports('server-imports', { 'tsconfig.json': REFERENCES('./.nuxt/tsconfig.node.json') })
+  dirs.aliasModuleCode = await serverImports('alias-module-code', {
+    'tsconfig.json': REFERENCES('./.nuxt/tsconfig.node.json'),
+    'src/types.ts': `import type { NuxtApp } from '#app'\n\nexport type Payload = NuxtApp['payload']\n`,
+    'src/runtime/composables/payload.ts': `import type { Payload } from '~/src/types'\n\nexport const payloadFromApp = (value: Payload): Payload => value\n`,
+    'src/runtime/server/api/alias.get.ts': `import type { Payload } from '~/src/types'\n\nexport const payload = (value: Payload): Payload => value\n`,
+  })
   dirs.erasableRoot = await serverImports('erasable-root', { 'tsconfig.json': JSON.stringify({ ...JSON.parse(REFERENCES('./.nuxt/tsconfig.node.json')), compilerOptions: { erasableSyntaxOnly: false } }) })
   dirs.tsconfigOption = await fixture('.temp-builder/tsconfig-option', { config: `export default { tsconfig: 'tsconfig.override.json', plugins: [builder()] }\n`, module: source => source + FIELDS, files: moduleProject })
   dirs.appProject = await fixture('.temp-builder/app-project', {
@@ -308,6 +314,10 @@ export default {
         await writeFile(join(dirs.serverImports!, 'tsconfig.json'), REFERENCES('./tsconfig.module.json'))
       })
       .then(() => step('serverImports:own', run(bin('vue-tsc'), ['-b', '--noEmit', '--force'], { cwd: dirs.serverImports }))),
+    step('aliasModuleCode:prepare', cli(['prepare', dirs.aliasModuleCode!]))
+      .then(() => step('aliasModuleCode:typecheck', run(bin('vue-tsc'), ['-b', '--noEmit', '--force'], { cwd: dirs.aliasModuleCode! })))
+      .then(() => step('aliasModuleCode:app', run(bin('vue-tsc'), ['-p', '.nuxt/tsconfig.app.json', '--noEmit'], { cwd: dirs.aliasModuleCode! })))
+      .then(() => step('aliasModuleCode:appFiles', run(bin('vue-tsc'), ['-p', '.nuxt/tsconfig.app.json', '--noEmit', '--listFilesOnly'], { cwd: dirs.aliasModuleCode! }))),
     step('erasableRoot:prepare', cli(['prepare', dirs.erasableRoot!]))
       .then(() => step('erasableRoot:typecheck', run(bin('vue-tsc'), ['-b', '--noEmit', '--force'], { cwd: dirs.erasableRoot }))),
     step('isolatedAsDocumented:prepare', cli(['prepare', dirs.isolatedAsDocumented]))
@@ -504,6 +514,17 @@ describe('with a root tsconfig that only lists references', () => {
     expectBuilt('erasableRoot:prepare')
     expect(expectBuilt('erasableRoot:typecheck')).toBe('')
     expect((await options(dirs.erasableRoot!, 'node')).erasableSyntaxOnly).toBe(false)
+  })
+
+  it('should type check module code that a runtime file imports through an alias with the types of that file\'s part', () => {
+    const dir = dirs.aliasModuleCode!
+    expectBuilt('aliasModuleCode:prepare')
+    expect(results['aliasModuleCode:typecheck']!.output.trim().split('\n')).toEqual([
+      expect.stringMatching(/^src\/standalone\.ts\(1,13\): error TS1294:/),
+      expect.stringMatching(/^src\/types\.ts\(1,30\): error TS2307: Cannot find module '#app'/),
+    ])
+    expect(expectBuilt('aliasModuleCode:app')).toBe('')
+    expect(expectBuilt('aliasModuleCode:appFiles')).toContain(join(dir, 'src/types.ts'))
   })
 
   it('should leave the server auto-imports out of the module project, and keep the types of server routes', () => {
