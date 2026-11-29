@@ -344,14 +344,14 @@ function starValues(cwd: string, target: string, file: string): string[] {
   return [...values]
 }
 
-/** The value that every `*` of `target` has for it to produce `candidate`. */
+/** The value every `*` of `target` needs for it to produce `candidate`. As in Node, a `*` matches at least one character. */
 function starValue(target: string, candidate: string): string | undefined {
   const [first, ...rest] = target.split('*')
   if (!rest.length) {
     return undefined
   }
   const source = `${escapeRegExp(first!)}(.*)${rest.map((part, index) => `${index ? '\\1' : ''}${escapeRegExp(part)}`).join('')}`
-  return new RegExp(`^${source}$`).exec(candidate)?.[1]
+  return new RegExp(`^${source}$`).exec(candidate)?.[1] || undefined
 }
 
 /** The ways `package.json` can write the path of `file`: as it is, with `js` for `ts`, and without its extension. */

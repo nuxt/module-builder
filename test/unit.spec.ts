@@ -923,6 +923,20 @@ describe('sourceLoadedEntries', () => {
     }
   })
 
+  it('should not follow a wildcard target that would capture nothing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-empty-star-'))
+    try {
+      await mkdir(join(dir, 'src'), { recursive: true })
+      await writeFile(join(dir, 'src/stats.ts'), `export {}\n`)
+      await writeFile(join(dir, 'src/stats-extra.ts'), `export {}\n`)
+      const entries = { stats: './src/stats.ts', extra: './src/stats-extra.ts' }
+      expect([...sourceLoadedEntries(dir, { exports: { './stats*': './src/stats*.ts' } }, join(dir, 'dist'), entries)]).toEqual([[join(dir, 'src/stats-extra.ts'), '`./stats*` in `exports`']])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('should follow a directory target into the files of the directory', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-directory-target-'))
     try {
