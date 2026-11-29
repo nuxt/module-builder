@@ -250,19 +250,51 @@ export function sourceLoadedEntries(cwd: string, pkg: PackageJson, outDir: strin
   const found = new Map<string, string>()
   const published = publishedPackage(pkg)
   for (const field of ['exports', 'imports'] as const) {
+    const targets = keyedTargets(field, pkg[field])
+    const keys = [...targets.keys()]
     const swapped = keyedTargets(field, published[field])
-    for (const [key, targets] of keyedTargets(field, pkg[field])) {
-      const sources = targets.filter(target => target.startsWith('./') && !DECLARATION_RE.test(target) && !isInside(outDir, resolve(cwd, target)))
+    for (const [key, values] of targets) {
+      const sources = values.filter(target => target.startsWith('./') && !DECLARATION_RE.test(target) && !isInside(outDir, resolve(cwd, target)))
+      if (!sources.length) {
+        continue
+      }
       const outputs = (swapped.get(key) ?? []).map(target => resolve(cwd, target)).filter(target => isInside(outDir, target)).map(target => relative(outDir, target).replace(/(?:\.d)?\.[cm]?[jt]s$/, ''))
       for (const [name, entry] of Object.entries(entries)) {
         const file = resolve(cwd, entry)
-        if (sources.length && !found.has(file) && (outputs.includes(name) || sources.some(target => targetReaches(cwd, target, file)))) {
+        if (found.has(file)) {
+          continue
+        }
+        const { subpaths, anySubpath } = loadedSubpaths(key, sources, cwd, file)
+        const paths = [...subpaths, ...outputs.includes(name) ? [`./${name}`] : []]
+        if (anySubpath || paths.some(path => importsKeyFor(keys, path) === key)) {
           found.set(file, `\`${key}\` in \`${field}\``)
         }
       }
     }
   }
   return found
+}
+
+/** The subpaths of `key` whose source targets reach `file`, and whether a target reaches it at every subpath. */
+function loadedSubpaths(key: string, targets: string[], cwd: string, file: string): { subpaths: string[], anySubpath: boolean } {
+  const subpaths = new Set<string>()
+  for (const target of targets) {
+    if (!targetReaches(cwd, target, file)) {
+      continue
+    }
+    if (!key.includes('*')) {
+      subpaths.add(key)
+      continue
+    }
+    const values = entryCandidates(cwd, file).map(candidate => starValue(target, candidate)).filter(value => value !== undefined)
+    if (!values.length) {
+      return { subpaths: [], anySubpath: true }
+    }
+    for (const value of values) {
+      subpaths.add(key.replaceAll('*', value))
+    }
+  }
+  return { subpaths: [...subpaths], anySubpath: false }
 }
 
 /**

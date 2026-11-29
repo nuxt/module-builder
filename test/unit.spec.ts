@@ -808,6 +808,38 @@ describe('sourceLoadedEntries', () => {
     }
   })
 
+  it('should follow the key that Node picks for a subpath', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-shadowed-exports-'))
+    try {
+      const files = {
+        'src/shadowed/file.ts': 'shadowed/file',
+        'src/shadowed/vite.ts': 'vite',
+        'src/blocked/none.ts': 'blocked/none',
+        'src/blocked/open.ts': 'blocked/open',
+      }
+      for (const file of Object.keys(files)) {
+        await mkdir(dirname(join(dir, file)), { recursive: true })
+        await writeFile(join(dir, file), `export {}\n`)
+      }
+      const entries = Object.fromEntries(Object.entries(files).map(([file, name]) => [name, `./${file}`]))
+      const pkg = {
+        exports: {
+          './shadowed/*': './src/shadowed/*.ts',
+          './shadowed/vite': './dist/vite.mjs',
+          './blocked/*': './src/blocked/*.ts',
+          './blocked/none': null,
+        },
+      }
+      expect(Object.fromEntries([...sourceLoadedEntries(dir, pkg, join(dir, 'dist'), entries)].map(([file, key]) => [relative(dir, file), key]))).toEqual({
+        'src/shadowed/file.ts': '`./shadowed/*` in `exports`',
+        'src/blocked/open.ts': '`./blocked/*` in `exports`',
+      })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('should share one value between every `*` of a target', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-shared-star-'))
     try {
