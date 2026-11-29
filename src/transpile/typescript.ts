@@ -17,6 +17,8 @@ export interface TypescriptApi {
   version: string
   /** The file the API is loaded from. */
   file: string
+  /** The directory of the package the API is loaded from. */
+  dir: string
 }
 
 /** Why neither `typescript` nor `@typescript/typescript6` provides the JavaScript API of TypeScript 6. */
@@ -57,7 +59,7 @@ function withApi({ base, installedAs, version }: InstalledPackage): TypescriptAp
   const require = createRequire(join(base, 'index.js'))
   const file = normalize(require.resolve(installedAs))
   const ts = require(file) as Partial<typeof import('typescript')>
-  return typeof ts.createProgram === 'function' ? { ts: ts as typeof import('typescript'), version, file } : undefined
+  return typeof ts.createProgram === 'function' ? { ts: ts as typeof import('typescript'), version, file, dir: join(base, 'node_modules', installedAs) } : undefined
 }
 
 /**

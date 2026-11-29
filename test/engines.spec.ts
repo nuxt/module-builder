@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
-import { cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { join } from 'pathe'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -46,19 +47,35 @@ const PORTABILITY_LINKS = {
   'node_modules/fake-shared': store('fake-shared'),
 }
 
-async function ownTypescript7Fixture() {
-  const dir = await fixture('.temp-engines/own-typescript7', { remove: ['src/runtime/components/TestMe.vue', 'src/runtime/components/TestMeSetup.vue'], files: EXTRA })
+/** A module with a copy of the builder and `links` to packages of the repository. With `outside`, it is moved there, out of reach of the repository's own TypeScript packages. */
+async function typescriptFixture(name: string, links: Record<string, string>, outside?: string) {
+  let dir = await fixture(`.temp-engines/${name}`, { files: EXTRA })
+  if (outside) {
+    await rm(outside, { recursive: true, force: true })
+    await cp(dir, outside, { recursive: true })
+    await rm(dir, { recursive: true })
+    dir = outside
+    for (const entry of await readdir(join(repoRoot, 'node_modules'))) {
+      const children = entry.startsWith('@') ? (await readdir(join(repoRoot, 'node_modules', entry))).map(child => `${entry}/${child}`) : [entry]
+      for (const child of children.filter(child => !child.startsWith('.') && !/^(?:typescript|@typescript\/.*)$/.test(child) && !exists(dir, 'node_modules', child))) {
+        await mkdir(join(dir, 'node_modules', child, '..'), { recursive: true })
+        await symlink(realpathSync(join(repoRoot, 'node_modules', child)), join(dir, 'node_modules', child))
+      }
+    }
+  }
   const builder = join(dir, 'builder')
   await cp(join(repoRoot, 'src'), join(builder, 'src'), { recursive: true })
   await cp(join(repoRoot, 'package.json'), join(builder, 'package.json'))
   await writeFile(join(dir, 'tsdown.config.ts'), `import { builder } from ${JSON.stringify(pathToFileURL(join(builder, 'src/tsdown/index.ts')).href)}\nexport default {\n  plugins: [builder({ entries: ['./src/utils', './src/kit/index.ts', { input: './src/extra/', outDir: 'dist/extra' }] })],\n}\n`)
-  for (const [name, installed] of [['typescript', '@typescript/typescript7'], ['@typescript/typescript6', '@typescript/typescript6']]) {
-    await mkdir(join(dir, 'node_modules', name, '..'), { recursive: true })
-    await rm(join(dir, 'node_modules', name), { recursive: true, force: true })
-    await symlink(realpathSync(join(repoRoot, 'node_modules', installed!)), join(dir, 'node_modules', name))
+  for (const [link, installed] of Object.entries(links)) {
+    await mkdir(join(dir, link, '..'), { recursive: true })
+    await rm(join(dir, link), { recursive: true, force: true })
+    await symlink(realpathSync(join(repoRoot, 'node_modules', installed)), join(dir, link))
   }
   return dir
 }
+
+const typescriptFrom = (dir: string) => ({ NODE_DEBUG: 'nuxt-module-builder', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(join(repoRoot, 'test/typescript-from.cjs'))}`, TYPESCRIPT_FROM: join(dir, 'package.json') })
 
 const declarationsOf = async (dir: string, sub: string) => {
   const files = (await listFiles(join(dir, sub))).filter(file => /\.d\.[cm]?ts$/.test(file))
@@ -95,7 +112,9 @@ beforeAll(async () => {
   dirs.fallback = await fixture('.temp-engines/fallback', { config: config('tsrs'), files: EXTRA })
   dirs.installed = await fixture('.temp-engines/installed', { files: EXTRA })
   if (!reasons.typescript7) {
-    dirs.ownTypescript7 = await ownTypescript7Fixture()
+    dirs.ownTypescript7 = await typescriptFixture('own-typescript7', { 'node_modules/typescript': '@typescript/typescript7', 'node_modules/@typescript/typescript6': '@typescript/typescript6' })
+    dirs.onlyTypescript7 = await typescriptFixture('only-typescript7', { 'node_modules/typescript': '@typescript/typescript7' }, join(realpathSync(tmpdir()), 'nuxt-module-builder-only-typescript7'))
+    dirs.peerTypescript7 = await typescriptFixture('peer-typescript7', { 'node_modules/@typescript/typescript7': '@typescript/typescript7', 'node_modules/@typescript/typescript6': '@typescript/typescript6', 'peers/node_modules/typescript': '@typescript/typescript7' }, join(realpathSync(tmpdir()), 'nuxt-module-builder-peer-typescript7'))
   }
   dirs.declarationMap = await fixture('.temp-engines/declaration-map', {
     files: {
@@ -133,10 +152,10 @@ beforeAll(async () => {
     step('installed', cli(['prepare', dirs.installed!])),
     ...dirs.ownTypescript7
       ? [(async () => {
-          const env = { NODE_DEBUG: 'nuxt-module-builder', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(join(repoRoot, 'test/typescript-from.cjs'))}`, TYPESCRIPT_FROM: join(dirs.ownTypescript7!, 'package.json') }
+          const env = typescriptFrom(dirs.ownTypescript7!)
           await step('ownTypescript7', tsdown(dirs.ownTypescript7!, [], env))
           await step('ownTypescript7:prepare', run('node', [join(dirs.ownTypescript7!, 'builder/src/cli.ts'), 'prepare', dirs.ownTypescript7!], { env }))
-        })()]
+        })(), step('onlyTypescript7', tsdown(dirs.onlyTypescript7!, [], typescriptFrom(dirs.onlyTypescript7!))), step('peerTypescript7', tsdown(dirs.peerTypescript7!, [], { ...typescriptFrom(join(dirs.peerTypescript7!, 'peers')), NUXT_MODULE_BUILDER_DECLARATION_ENGINE: 'typescript' }))]
       : [],
     step('declarationMap', tsdown(dirs.declarationMap!)),
     step('isolated', tsdown(dirs.isolated!)).then(() => step('isolated:prepare', cli(['prepare', dirs.isolated!]))).then(() => step('isolated:typecheck', run(bin('vue-tsc'), ['-b', '--noEmit'], { cwd: dirs.isolated }))),
@@ -243,9 +262,25 @@ it.skipIf(reasons.typescript7)('should build and prepare a module whose own `typ
     const quotes = (text: string | undefined) => text?.replaceAll('\'', '"')
     const own = Object.fromEntries(Object.entries(await declarationsOf(dirs.ownTypescript7!, sub)).map(([file, text]) => [file, quotes(text)]))
     const typescript = await declarationsOf(dirs.typescript!, sub)
-    expect(Object.keys(own)).toContain(sub === 'dist' ? 'extra/math.d.mts' : 'src/runtime/plugins/plugin.d.ts')
+    expect(Object.keys(own)).toEqual(expect.arrayContaining(sub === 'dist' ? ['extra/math.d.mts', 'runtime/components/TestMe.vue.d.ts'] : ['src/runtime/plugins/plugin.d.ts']))
     expect(own).toEqual(Object.fromEntries(Object.keys(own).map(file => [file, quotes(typescript[file])])))
   }
+})
+
+it.skipIf(reasons.typescript7)('should generate declarations with `@typescript/typescript6` when every other package resolves `typescript` to TypeScript 7', async () => {
+  expectBuilt('peerTypescript7')
+  const files = ['utils.d.mts', 'kit/index.d.mts', 'extra/math.d.mts', 'runtime/components/TestMe.vue.d.ts']
+  const peer = await declarationsOf(dirs.peerTypescript7!, 'dist')
+  const typescript = await declarationsOf(dirs.typescript!, 'dist')
+  expect(files.filter(file => !peer[file])).toEqual([])
+  expect(Object.fromEntries(files.map(file => [file, peer[file]]))).toEqual(Object.fromEntries(files.map(file => [file, typescript[file]])))
+})
+
+it.skipIf(reasons.typescript7)('should refuse a module with `.vue` files whose only `typescript` is TypeScript 7, naming it and the package to install', () => {
+  const output = expectFailed('onlyTypescript7')
+  expect(output).toMatch(/NUXT_MB_B0005\b[^\n]*`typescript` resolves to `typescript@7\.1\.[^`]+`, which has no JavaScript API, and `@typescript\/typescript6` is not installed/)
+  expect(output).toContain('pnpm add -D @typescript/typescript6')
+  expect(output).not.toContain('TypeError')
 })
 
 it('should report an inferred type that cannot be named with TypeScript 6', () => {

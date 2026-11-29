@@ -3,6 +3,7 @@ import { relative } from 'pathe'
 import type { DeclarationDiagnostic, Transform, VueDeclarationSession } from 'vue-sfc-transformer/core'
 
 import type { TypeResolutionFs } from './tsconfig.ts'
+import { loadTypescript } from './typescript.ts'
 
 interface VueDeclarationOptions {
   cwd: string
@@ -48,8 +49,9 @@ export async function createDeclarationSession(): Promise<VueDeclarationSession>
 
 /**
  * Emits declarations for `.vue` files and TypeScript sources from one program over
- * `tsconfig`, so scripts can import types from single-file components. The program doesn't type
- * check: only syntax and declaration emit errors are reported.
+ * `tsconfig`, so scripts can import types from single-file components, with the TypeScript of
+ * `loadTypescript`. The program doesn't type check: only syntax and declaration emit errors are
+ * reported.
  */
 export async function emitDeclarations(files: string[], options: VueDeclarationOptions): Promise<VueDeclarations> {
   const { emitVueDeclarations, isDeclarationEmitDiagnostic } = await import('vue-sfc-transformer/core')
@@ -61,6 +63,7 @@ export async function emitDeclarations(files: string[], options: VueDeclarationO
     emitLegacyDeclarationAlias: true,
     session: options.session,
     typeCheck: false,
+    typescript: loadTypescript().ts,
   })
   const format = (diagnostic: DeclarationDiagnostic): DeclarationMessage => ({ file: diagnostic.file, message: formatDiagnostic(diagnostic, options.cwd) })
   return {

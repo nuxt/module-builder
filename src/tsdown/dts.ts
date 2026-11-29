@@ -12,7 +12,7 @@ import { createDeclarationProgram, declarationError, restoreImports } from '../t
 import type { DeclarationProgram } from '../transpile/declarations.ts'
 import type { DeclarationEngine } from '../transpile/engine.ts'
 import { loadTypescript } from '../transpile/typescript.ts'
-import { DECLARATION_RE, resolveFrom } from '../utils.ts'
+import { DECLARATION_RE } from '../utils.ts'
 
 /** The `Generator` interface of rolldown-plugin-dts. */
 export type DeclarationGenerator = Required<Omit<Extract<NonNullable<Extract<UserConfig['dts'], object>['generator']>, object>, 'addFile'>>
@@ -34,15 +34,22 @@ export interface EntryDeclarationOptions {
 
 type Request = { type: 'emit', file: string } | { type: 'invalidate', file: string } | { type: 'inputs' }
 
-type WorkerModules = Record<'dts' | 'tsc' | 'context' | 'typescript', string>
+type WorkerModules = Record<'dts' | 'tsc' | 'context' | 'typescript' | 'typescriptDir', string>
 
 // Every file of the tsconfig is passed as `entries`, resolved as the program's roots are (with the
 // platform's separators), so that one program has them all as roots and
 // emits every declaration: ambient declarations such as `.nuxt/nuxt.d.ts` apply, and inferred types
 // can be named by their package. The tsconfig is read again after a file changes, as a rebuild
-// rewrites it.
+// rewrites it. `typescript` resolves to the JavaScript API that the builder uses, in place of the
+// `typescript` that rolldown-plugin-dts resolves, which can be TypeScript 7.
 const WORKER = `
+import { registerHooks } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
+registerHooks({
+  resolve: (specifier, context, nextResolve) => specifier === 'typescript'
+    ? { url: workerData.typescript, shortCircuit: true }
+    : specifier.startsWith('typescript/') ? nextResolve(workerData.typescriptDir + specifier.slice('typescript'.length), context) : nextResolve(specifier, context),
+})
 const [{ resolveOptions }, { tscEmit }, { createContext, invalidateContextFile }, { default: ts }, { dirname }] = await Promise.all([import(workerData.dts), import(workerData.tsc), import(workerData.context), import(workerData.typescript), import('node:path')])
 const context = createContext()
 let base
@@ -177,20 +184,20 @@ function workerModules(): WorkerModules {
     tsc: pathToFileURL(require.resolve('rolldown-plugin-dts/tsc')).href,
     context: pathToFileURL(require.resolve('rolldown-plugin-dts/tsc-context')).href,
     typescript: pathToFileURL(loadTypescript().file).href,
+    typescriptDir: pathToFileURL(loadTypescript().dir).href,
   }
 }
 
 /** What the declarations depend on besides the files the program reads. */
 async function cacheKey(modules: WorkerModules, dtsOptions: Record<string, unknown>, cacheVersion: string) {
   const { resolveOptions } = await import(modules.dts) as { resolveOptions: (options: object) => { tsconfig?: string, tsconfigRaw: unknown, sourcemap: boolean } }
-  // The `tsc` generator needs the JavaScript API of the `typescript` rolldown-plugin-dts resolves, and the options read here do not depend on the generator.
+  // The `tsc` generator loads TypeScript, and the options read here do not depend on the generator.
   const resolved = resolveOptions({ ...dtsOptions, generator: 'oxc' })
   const require = createRequire(new URL(modules.dts))
-  const emitter = resolveFrom(new URL(modules.dts), 'typescript/package.json')
   return {
     builder: builderPkg.version,
     dts: (require('rolldown-plugin-dts/package.json') as { version: string }).version,
-    typescript: emitter ? (require(emitter) as { version: string }).version : loadTypescript().version,
+    typescript: loadTypescript().version,
     tsconfig: resolved.tsconfig,
     tsconfigRaw: resolved.tsconfigRaw,
     sourcemap: resolved.sourcemap,
