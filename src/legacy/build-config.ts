@@ -218,7 +218,7 @@ export async function loadBuildConfig(cwd: string, pkg: PackageJson, outDir: str
       const withoutFile = translateBuildConfig(fieldSource, { cwd, outDir })
       const runtimeDirs = [resolve(cwd, 'src/runtime'), ...withoutFile.directories.map(directory => directory.srcDir)]
       const entries = bundledEntries(cwd, withoutFile)
-      unresolvable.push(...findModuleCodeIssues(cwd, [entries.module], runtimeDirs, Object.values(entries)))
+      unresolvable.push(...findModuleCodeIssues(cwd, [entries.module], runtimeDirs, { entries, pkg, outDir }))
       throw moduleCodeError(cwd, unresolvable)
     }
     const { default: config } = await importModule(resolve(cwd, file), { cwd, stubs })

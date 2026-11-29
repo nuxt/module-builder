@@ -12,7 +12,7 @@ import { packageName } from '../transpile/tsconfig.ts'
 import { findPackageDir, findUp, isFile, isInside, isPlainObject, NODE_MODULES_RE, probe, relativeSpecifier, resolveFrom, SCRIPT_RE } from '../utils.ts'
 import type { PackageJson } from '../utils.ts'
 import { errors } from '../diagnostics.ts'
-import { importsKeyFor } from './package.ts'
+import { importsKeyFor, sourceLoadedEntries } from './package.ts'
 
 const VIRTUAL_ALIAS_RE = /^#(?:app|imports|build)(?:\/|$)/
 const PATH_ALIAS_RE = /^(?:~|@\/)/
@@ -71,6 +71,8 @@ export interface ModuleCodeIssue {
   column: number
   /** For a file in a runtime directory, the module code that imports it, as `file:line`. */
   importedBy?: string
+  /** For a bundled entry loaded from source and the files it imports, the key of `package.json` that loads it, such as `` `./utils` in `exports` ``. */
+  loadedBy?: string
   /** What Node cannot load, and what to write instead. */
   message: string
   /** Whether the issue is an import that the check cannot follow, so the files it imports are not checked. */
@@ -87,6 +89,14 @@ const NON_ERASABLE: Array<[message: string, matches: (node: Node, parent: Node |
   ['decorator (call the decorator as a function)', node => node.type === 'Decorator'],
 ]
 
+export interface BundledEntries {
+  /** Bundled entries keyed by output name, as paths relative to the module root. */
+  entries: Record<string, string>
+  /** `package.json` as it is on disk. */
+  pkg: PackageJson
+  outDir: string
+}
+
 /**
  * Everything in `entries` and the sources they import by value, which Node loads with
  * them, that Node cannot load as written: TypeScript syntax that stripping types does not
@@ -94,16 +104,21 @@ const NON_ERASABLE: Array<[message: string, matches: (node: Node, parent: Node |
  * the aliases only a Nuxt app provides. Type-only imports are erased before Node sees
  * them. Files in `runtimeDirs` that are not imported this way are left to the build.
  *
- * `otherEntries`, bundled entries that source exports point at as they are, only need the
- * extensions of their relative imports outside `runtimeDirs`.
+ * The `bundled` entries that `exports` or `imports` load from source are checked in the same
+ * way. The others are loaded from `outDir`, once built, so they only need the extensions of
+ * their relative imports outside `runtimeDirs`.
  */
-export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs: string[], otherEntries: string[] = []): ModuleCodeIssue[] {
+export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs: string[], bundled?: BundledEntries): ModuleCodeIssue[] {
   const found: ModuleCodeIssue[] = []
   const checked = new Set<string>()
-  walkSources(cwd, entries, (file, analysis, importer) => {
+  const visit = (loadedBy?: string) => (file: string, analysis: SourceAnalysis, importer?: Importer) => {
+    if (checked.has(file)) {
+      return
+    }
     checked.add(file)
     const importedBy = importer && runtimeDirs.some(dir => isInside(dir, file)) ? `${relative(cwd, importer.file)}:${importer.line}` : undefined
-    const issue = (location: { line: number, column: number }, message: string) => found.push({ file: relative(cwd, file), ...location, ...importedBy && { importedBy }, message })
+    const context = { ...importedBy && { importedBy }, ...loadedBy && { loadedBy } }
+    const issue = (location: { line: number, column: number }, message: string) => found.push({ file: relative(cwd, file), ...location, ...context, message })
     for (const { message, ...location } of analysis.nonErasable) {
       issue(location, message)
     }
@@ -112,7 +127,7 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
         continue
       }
       if (typeof resolution === 'string' && resolution !== EXTERNAL) {
-        found.push({ file: relative(cwd, file), ...location, ...importedBy && { importedBy }, message: `\`${specifier}\` ${resolution}`, unfollowed: true })
+        found.push({ file: relative(cwd, file), ...location, ...context, message: `\`${specifier}\` ${resolution}`, unfollowed: true })
         continue
       }
       if (VIRTUAL_ALIAS_RE.test(specifier)) {
@@ -136,7 +151,13 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
         issue(location, `\`${specifier}\` is a tsconfig \`paths\` alias (use \`${suggestion}\`, or an entry in the \`imports\` of \`package.json\`)`)
       }
     }
-  })
+  }
+  walkSources(cwd, entries, visit())
+  const otherEntries = Object.values(bundled?.entries ?? {})
+  const sourceLoaded = bundled ? sourceLoadedEntries(cwd, bundled.pkg, bundled.outDir, bundled.entries) : new Map<string, string>()
+  for (const [file, loadedBy] of sourceLoaded) {
+    walkSources(cwd, [file], visit(loadedBy))
+  }
   walkSources(cwd, otherEntries, (file, analysis) => {
     if (checked.has(file) || runtimeDirs.some(dir => isInside(dir, file))) {
       return
@@ -156,8 +177,8 @@ export function hasLoadIssues(found: ModuleCodeIssue[]): boolean {
 }
 
 /** Fails for {@link findModuleCodeIssues} findings. */
-export function assertLoadableModuleCode(cwd: string, entries: string[], runtimeDirs: string[], otherEntries: string[] = []): void {
-  const found = findModuleCodeIssues(cwd, entries, runtimeDirs, otherEntries)
+export function assertLoadableModuleCode(cwd: string, entries: string[], runtimeDirs: string[], bundled?: BundledEntries): void {
+  const found = findModuleCodeIssues(cwd, entries, runtimeDirs, bundled)
   if (hasLoadIssues(found)) {
     throw moduleCodeError(cwd, found)
   }

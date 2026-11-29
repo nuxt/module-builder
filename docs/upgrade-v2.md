@@ -141,7 +141,7 @@ After each build, a warning lists any other path in these fields that the build 
 
 ### Step 4: Make module code load with Node
 
-`nuxt-module-build prepare` and the build load module code with Node, as Nuxt 5 does. Module code is `src/module.ts`, every file that it imports by value (runtime files included), and `tsdown.config.ts`. In these files:
+`nuxt-module-build prepare` and the build load module code with Node, as Nuxt 5 does. Module code is `src/module.ts`, every file that it imports by value (runtime files included), and `tsdown.config.ts`. With the source exports of step 6, it also includes each bundled entry that `exports` or `imports` points at, and the files that it imports by value. In these files:
 
 - Add the file's extension to every relative import, type-only imports included: `./utils` becomes `./utils.ts`, and `./dir` becomes `./dir/index.ts`.
 - Replace imports through tsconfig `paths` aliases with relative imports, or with entries in the `imports` field of `package.json`.

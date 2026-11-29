@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { satisfies } from 'verkit'
 import { version as nuxtVersion } from 'nuxt/package.json'
 import { version } from '../package.json'
-import { basename, dirname, join, resolve } from 'pathe'
+import { basename, dirname, join, relative, resolve } from 'pathe'
 import { parseTsconfig } from 'get-tsconfig'
 import { analyseSources, finishBuild, hashGeneratedTypes, moduleTsconfigs, onBuildError } from '../src/build/build.ts'
 import type { BuildPlan } from '../src/build/build.ts'
@@ -33,7 +33,7 @@ import { findTypescript, loadTypescript } from '../src/transpile/typescript.ts'
 import { assertSupportedTypescript, loadDeclarationEngine } from '../src/build/engine.ts'
 import { declarationTargets, rewriteRuntimeDeclarations } from '../src/build/aliases.ts'
 import { checkLegacyCJSPaths, checkLegacyDeclarationPaths } from '../src/legacy/package-paths.ts'
-import { checkMissingPaths, checkNode10DeclarationPaths, checkStaleTypesField, importsKeyFor, publishedPackage, selfReferencePaths, sourcePathsPackError, unpublishableImportsError, unpublishablePathsError } from '../src/build/package.ts'
+import { checkMissingPaths, checkNode10DeclarationPaths, checkStaleTypesField, importsKeyFor, publishedPackage, selfReferencePaths, sourceLoadedEntries, sourcePathsPackError, unpublishableImportsError, unpublishablePathsError } from '../src/build/package.ts'
 import { augmentsNuxtTypes, writeSourceTypes, writeTypes } from '../src/build/types.ts'
 import ts from 'typescript'
 import { errorCodes, errors, GUIDE_URL, unwrapBuildError, useBuildLogger, warningCodes, warnings } from '../src/diagnostics.ts'
@@ -376,7 +376,10 @@ describe('hints', () => {
 })
 
 describe('findModuleCodeIssues', () => {
-  const list = (found: ModuleCodeIssue[]) => found.map(({ file, line, column, importedBy, message }) => `${file}:${line}:${column}${importedBy ? ` (imported by ${importedBy})` : ''}: ${message}`)
+  const list = (found: ModuleCodeIssue[]) => found.map(({ file, line, column, importedBy, loadedBy, message }) => {
+    const context = [...importedBy ? [`imported by ${importedBy}`] : [], ...loadedBy ? [`loaded from source through ${loadedBy}`] : []]
+    return `${file}:${line}:${column}${context.length ? ` (${context.join(', ')})` : ''}: ${message}`
+  })
 
   it('should only list namespaces that contain runtime code', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-namespaces-'))
@@ -679,6 +682,126 @@ describe('findModuleCodeIssues', () => {
       expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], []))).toEqual([
         'src/internal/helper.ts:1:23: `./value` (use `./value.ts`)',
       ])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('should check the bundled entries that `package.json` loads from source as module code, and only the extensions of the others', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-source-entries-'))
+    try {
+      await mkdir(join(dir, 'src/kit'), { recursive: true })
+      await mkdir(join(dir, 'src/runtime'), { recursive: true })
+      await writeFile(join(dir, 'package.json'), JSON.stringify({
+        name: 'fixture',
+        type: 'module',
+        exports: {
+          '.': './src/module.ts',
+          './stats': './src/stats.ts',
+          './kit/*': './src/kit/*',
+          './vite': { types: './src/vite.ts', import: './src/vite.ts' },
+          './built': { types: './src/built.ts', import: './dist/built.mjs' },
+          './ok': './src/ok.ts',
+        },
+        publishConfig: {
+          exports: { '.': './dist/module.mjs', './stats': './dist/stats.mjs', './kit/*': './dist/kit/*', './vite': './dist/vite.mjs', './built': './dist/built.mjs', './ok': './dist/ok.mjs' },
+        },
+      }))
+      await writeFile(join(dir, 'src/module.ts'), `export default {}\n`)
+      await writeFile(join(dir, 'src/data.json'), `{}\n`)
+      await writeFile(join(dir, 'src/stats.ts'), `import data from './data.json'\nimport { helper } from './helper'\nimport { plugin } from './runtime/plugin.ts'\nexport default [data, helper, plugin]\n`)
+      await writeFile(join(dir, 'src/helper.ts'), `export enum Helper { On }\n`)
+      await writeFile(join(dir, 'src/runtime/plugin.ts'), `import { useNuxtApp } from '#app'\nexport const plugin = useNuxtApp\n`)
+      await writeFile(join(dir, 'src/kit/index.ts'), `import data from '../data.json'\nexport const kit = data\n`)
+      await writeFile(join(dir, 'src/vite.ts'), `export namespace Vite { export const value = 1 }\nexport class Plugin { constructor(private name: string) {} }\n`)
+      await writeFile(join(dir, 'src/built.ts'), `import data from './data.json'\nimport { helper } from './helper'\nexport enum Built { On }\nexport default [data, helper]\n`)
+      await writeFile(join(dir, 'src/ok.ts'), `import data from './data.json' with { type: 'json' }\nimport { tail } from './tail.ts'\nexport default [data, tail]\n`)
+      await writeFile(join(dir, 'src/tail.ts'), `export const tail = 1\n`)
+      await writeFile(join(dir, 'src/unexported.ts'), `import data from './data.json'\nexport default data\n`)
+      const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
+      const entries = { module: './src/module.ts', stats: './src/stats.ts', kit: './src/kit/index.ts', vite: './src/vite.ts', built: './src/built.ts', ok: './src/ok.ts', unexported: './src/unexported.ts' }
+      expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [join(dir, 'src/runtime')], { entries, pkg, outDir: join(dir, 'dist') }))).toEqual([
+        'src/built.ts:2:24: `./helper` (use `./helper.ts`)',
+        'src/helper.ts:1:1 (loaded from source through `./stats` in `exports`): `enum` (use an `as const` object and a union type of its values)',
+        'src/kit/index.ts:1:18 (loaded from source through `./kit/*` in `exports`): `../data.json` is JSON (use `import pkg from \'../data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'src/runtime/plugin.ts:1:28 (imported by src/stats.ts:3, loaded from source through `./stats` in `exports`): `#app` only exists in a Nuxt app (move the code that uses it into a runtime file the module adds, or import types only)',
+        'src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'src/stats.ts:2:24 (loaded from source through `./stats` in `exports`): `./helper` (use `./helper.ts`)',
+        'src/vite.ts:1:1 (loaded from source through `./vite` in `exports`): `namespace` (use plain exports or an object)',
+        'src/vite.ts:2:35 (loaded from source through `./vite` in `exports`): parameter property (declare the field and assign it in the constructor)',
+      ])
+
+      const message = moduleCodeError(dir, findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries: { stats: './src/stats.ts' }, pkg, outDir: join(dir, 'dist') })).message.split('\n')
+      expect(message[0]).toContain('Module code, and the bundled entries that `package.json` points at as source, have to load with Node, which strips types and resolves imports as written:')
+      expect(message).toContain('  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)')
+
+      expect(list(findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries, pkg: { ...pkg, exports: pkg.publishConfig.exports, publishConfig: undefined }, outDir: join(dir, 'dist') }))).toEqual([
+        'src/built.ts:2:24: `./helper` (use `./helper.ts`)',
+        'src/stats.ts:2:24: `./helper` (use `./helper.ts`)',
+      ])
+
+      await writeFile(join(dir, 'src/module.ts'), `export enum Module { On }\n`)
+      await writeFile(join(dir, 'src/stats.ts'), `import data from './data.json'\nimport './missing.ts'\nexport default data\n`)
+      expect(moduleCodeError(dir, findModuleCodeIssues(dir, ['./src/module.ts'], [], { entries: { module: './src/module.ts', stats: './src/stats.ts' }, pkg, outDir: join(dir, 'dist') })).message.split('\n').slice(1)).toEqual([
+        '  - src/module.ts:1:1: `enum` (use an `as const` object and a union type of its values)',
+        '  - src/stats.ts:1:18 (loaded from source through `./stats` in `exports`): `./data.json` is JSON (use `import pkg from \'./data.json\' with { type: \'json\' }` and read `pkg.version`; destructuring `pkg` bundles the whole file)',
+        'The check stopped at these imports, so the files they import may have more of these problems:',
+        '  - src/stats.ts:2:8 (loaded from source through `./stats` in `exports`): `./missing.ts` resolves to no file',
+      ])
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('sourceLoadedEntries', () => {
+  it('should find the bundled entries that a target of `exports` or `imports` other than `types` can load from source', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'module-builder-source-loaded-'))
+    try {
+      const names = ['exact', 'conditional', 'typesOnly', 'wildcard', 'folder', 'directory', 'js', 'swapped', 'imported', 'dist', 'unexported']
+      await mkdir(join(dir, 'src/folder'), { recursive: true })
+      await mkdir(join(dir, 'src/directory'), { recursive: true })
+      await mkdir(join(dir, 'src/wild'), { recursive: true })
+      const entries: Record<string, string> = Object.fromEntries(names.map(name => [name, name === 'folder' || name === 'directory' ? `./src/${name}/index.ts` : name === 'wildcard' ? './src/wild/entry.ts' : `./src/${name}.ts`]))
+      for (const entry of Object.values(entries)) {
+        await writeFile(join(dir, entry), `export {}\n`)
+      }
+      await writeFile(join(dir, 'src/other.ts'), `export {}\n`)
+      const pkg = {
+        exports: {
+          './exact': './src/exact.ts',
+          './conditional': { types: './src/conditional.ts', node: { development: './src/conditional.ts' }, default: './dist/conditional.mjs' },
+          './types-only': { types: './src/typesOnly.ts', default: './dist/typesOnly.mjs' },
+          './wild/*': './src/wild/*.ts',
+          './folder/': './src/folder/',
+          './directory': './src/directory',
+          './js': './src/js.js',
+          './swapped': './src/other.ts',
+          './dist': './dist/dist.mjs',
+        },
+        imports: { '#imported': { import: './src/imported.ts' } },
+        publishConfig: { exports: { './swapped': './dist/swapped.mjs' } },
+      }
+      const found = sourceLoadedEntries(dir, pkg, join(dir, 'dist'), entries)
+      expect(Object.fromEntries([...found].map(([file, key]) => [relative(dir, file), key]))).toEqual({
+        'src/exact.ts': '`./exact` in `exports`',
+        'src/conditional.ts': '`./conditional` in `exports`',
+        'src/wild/entry.ts': '`./wild/*` in `exports`',
+        'src/folder/index.ts': '`./folder/` in `exports`',
+        'src/directory/index.ts': '`./directory` in `exports`',
+        'src/js.ts': '`./js` in `exports`',
+        'src/swapped.ts': '`./swapped` in `exports`',
+        'src/imported.ts': '`#imported` in `imports`',
+      })
+      expect(sourceLoadedEntries(dir, { exports: ['./src/exact.ts', './dist/exact.mjs'] }, join(dir, 'dist'), entries)).toEqual(new Map([[join(dir, 'src/exact.ts'), '`.` in `exports`']]))
+      expect(sourceLoadedEntries(dir, { exports: { './wild/*': './src/wild/*.js', './index/*': './src/*/index' } }, join(dir, 'dist'), entries)).toEqual(new Map([
+        [join(dir, 'src/wild/entry.ts'), '`./wild/*` in `exports`'],
+        [join(dir, 'src/folder/index.ts'), '`./index/*` in `exports`'],
+        [join(dir, 'src/directory/index.ts'), '`./index/*` in `exports`'],
+      ]))
+      expect(sourceLoadedEntries(dir, { exports: { '.': './dist/module.mjs', './*': './dist/*.mjs' } }, join(dir, 'dist'), entries).size).toBe(0)
     }
     finally {
       await rm(dir, { recursive: true, force: true })
