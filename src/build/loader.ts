@@ -110,12 +110,7 @@ export interface BundledEntries {
  */
 export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs: string[], bundled?: BundledEntries): ModuleCodeIssue[] {
   const found: ModuleCodeIssue[] = []
-  const checked = new Set<string>()
   const visit = (loadedBy?: string) => (file: string, analysis: SourceAnalysis, importer?: Importer) => {
-    if (checked.has(file)) {
-      return
-    }
-    checked.add(file)
     const importedBy = importer && runtimeDirs.some(dir => isInside(dir, file)) ? `${relative(cwd, importer.file)}:${importer.line}` : undefined
     const context = { ...importedBy && { importedBy }, ...loadedBy && { loadedBy } }
     const issue = (location: { line: number, column: number }, message: string) => found.push({ file: relative(cwd, file), ...location, ...context, message })
@@ -154,14 +149,15 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
       }
     }
   }
-  walkSources(cwd, entries, visit())
+  const walked = walkState(cwd)
+  walkSources(cwd, entries, visit(), walked)
   const otherEntries = Object.values(bundled?.entries ?? {})
   const sourceLoaded = bundled ? sourceLoadedEntries(cwd, bundled.pkg, bundled.outDir, bundled.entries) : new Map<string, string>()
   for (const [file, loadedBy] of sourceLoaded) {
-    walkSources(cwd, [file], visit(loadedBy))
+    walkSources(cwd, [file], visit(loadedBy), walked)
   }
   walkSources(cwd, otherEntries, (file, analysis) => {
-    if (checked.has(file) || runtimeDirs.some(dir => isInside(dir, file))) {
+    if (runtimeDirs.some(dir => isInside(dir, file))) {
       return
     }
     for (const { specifier, typeOnly, json: _, resolution, ...location } of analysis.imports) {
@@ -169,7 +165,7 @@ export function findModuleCodeIssues(cwd: string, entries: string[], runtimeDirs
         found.push({ file: relative(cwd, file), ...location, message: `\`${specifier}\` (use \`${relativeSpecifier(file, resolution.file)}\`)` })
       }
     }
-  })
+  }, walked)
   return found.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column)
 }
 
@@ -214,9 +210,17 @@ interface Importer {
   line: number
 }
 
-function walkSources(cwd: string, entries: string[], visit: (file: string, analysis: SourceAnalysis, importer?: Importer) => void) {
-  const paths = pathsMatcher(cwd)
-  const seen = new Set<string>()
+/** What every walk of these sources shares, so that a file reached from several entries is analysed once. */
+interface WalkState {
+  seen: Set<string>
+  paths: PathsMatcher
+}
+
+function walkState(cwd: string): WalkState {
+  return { seen: new Set(), paths: pathsMatcher(cwd) }
+}
+
+function walkSources(cwd: string, entries: string[], visit: (file: string, analysis: SourceAnalysis, importer?: Importer) => void, { seen, paths }: WalkState = walkState(cwd)) {
   const queue: Array<{ file: string, importer?: Importer }> = entries.map(entry => ({ file: resolve(cwd, entry) }))
   while (queue.length) {
     const { file, importer } = queue.shift()!
