@@ -287,7 +287,7 @@ Run your module's type-check script, and fix what it reports. [Errors from check
    pnpm dlx @arethetypeswrong/cli my-module-1.0.0.tgz --profile esm-only --ignore-rules internal-resolution-error
    ```
 
-5. If you kept `types` and `typesVersions` in step 3, list the problems that item 3 leaves out under `node10`, as [Checking the package](./3.develop-and-publish.md#checking-the-package) shows, then check `node10` resolution as well, with `--ignore-rules cjs-resolves-to-esm internal-resolution-error`, no `--profile`, and no `.attw.json` that sets a profile or `ignoreRules`.
+5. If you kept `types` and `typesVersions` in step 3, list the problems that item 3 leaves out under `node10`, as [Checking the package](./3.develop-and-publish.md#checking-the-package) shows, then check `node10` resolution as well, with `--ignore-rules cjs-resolves-to-esm internal-resolution-error`, no `--profile`, and no `.attw.json` that sets a profile or `ignoreRules`. Read its `node10` row: the `node16 (from CJS)` row can report `NoResolution` of its own, when the types sit inside an `import` condition that `require` can't reach, so the exit code doesn't settle `node10`.
 6. Fix any path that publint or attw reports.
 7. In a fresh Nuxt app, install the tarball:
 
