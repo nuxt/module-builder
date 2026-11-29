@@ -562,6 +562,8 @@ export type Requires<Path_, Method extends AnyHTTPMethod, Field extends 'body' |
 export type StrictFetchPaths = false
 
 export type RouteTypesEngine = 'generated'
+
+export type ParamsAlias = false
 `
 
 /** Writes {@link SERVER_ROUTES_STUB} where {@link declarationPaths} maps `#build/server-routes`. */
