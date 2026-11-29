@@ -163,7 +163,7 @@ Then run `pnpm exec nuxt-module-build prepare`. Until module code loads with Nod
 
 ### Step 5: Switch to the module's own tsconfigs
 
-`prepare` generates a tsconfig in `.nuxt` for each part of the module. Change `tsconfig.json` to reference them, as follows. Remove its `extends` and `include`. Keep its `compilerOptions` and `exclude` as they are, even where they differ from this example, and add no `exclude` if it has none:
+`prepare` generates a tsconfig in `.nuxt` for each part of the module. Change `tsconfig.json` to reference them, as follows. Before you remove its `extends`, copy into `compilerOptions` the options that the tsconfig it extends supplies and that module code needs, such as `types`: `prepare` copies the options of `tsconfig.json`, with those of the tsconfigs it extends, into every part. Then remove `extends` and `include`. Keep its `compilerOptions` and `exclude` as they are, even where they differ from this example, and add no `exclude` if it has none:
 
 ```json [tsconfig.json]
 {
