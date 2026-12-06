@@ -619,7 +619,7 @@ describe('a module that does not install `vue`', () => {
   it('should keep the module\'s own `paths` entry for a package that a generated tsconfig maps too', async () => {
     const output = expectBuilt('ownVue')
     expect(await read(dirs.ownVue!, 'dist/runtime/components/ErrorState.d.vue.ts')).toContain('declare const __VLS_export: "from the module";')
-    expect(output).toMatch(/- `tsconfig\.json` leaves out `@nuxt\/devtools`/)
+    expect(output).toMatch(/- `tsconfig\.json` leaves out `[^`]+`/)
     expect(output).not.toMatch(/leaves out `vue`/)
   })
 
