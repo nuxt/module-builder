@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          runtime: node@22.23.5
+          runtime: node@22.18.0
           cache: true
 
       - name: 🔍 Check Node.js version
