@@ -8,5 +8,15 @@
   ],
   "lockFileMaintenance": {
     "enabled": true
-  }
+  },
+  "packageRules": [
+    {
+      "description": "The engines-floor job runs on the lowest Node version in `engines.node`; it changes only when that range does.",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/ci.yml"],
+      "matchPackageNames": ["node"],
+      "matchCurrentVersion": "22.18.0",
+      "enabled": false
+    }
+  ]
 }
