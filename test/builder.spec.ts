@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'pathe'
+import { join, resolve } from 'pathe'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { GUIDE_URL } from '../src/diagnostics.ts'
@@ -472,8 +472,9 @@ describe('with a root tsconfig that only lists references', () => {
     const generated = async (name: string) => JSON.parse(await read(dir, `.nuxt/tsconfig.${name}.json`))
     for (const name of ['app', 'node', 'server', 'shared']) {
       const config = await generated(name)
-      expect(config.files, name).toEqual(expect.arrayContaining([join(dir, 'src/env.d.ts'), join(dir, 'ambient.d.ts'), join(dir, 'types/virtual.d.ts')]))
-      expect(config.files, name).not.toContain(join(dir, 'src/augments.d.ts'))
+      const files = config.files?.map((file: string) => resolve(dir, '.nuxt', file))
+      expect(files, name).toEqual(expect.arrayContaining([join(dir, 'src/env.d.ts'), join(dir, 'ambient.d.ts'), join(dir, 'types/virtual.d.ts')]))
+      expect(files, name).not.toContain(join(dir, 'src/augments.d.ts'))
       expect(config.compilerOptions.types, name).toContain('vitest/importMeta')
     }
     for (const name of ['nuxt', 'nuxt.node']) {
