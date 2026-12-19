@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process'
+import * as nodeFs from 'node:fs'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
+import * as nodeModule from 'node:module'
 import { createRequire } from 'node:module'
+import * as nodePath from 'node:path'
+import * as nodeUrl from 'node:url'
 import { pathToFileURL } from 'node:url'
 import { debuglog } from 'node:util'
 import { dirname, join, normalize } from 'pathe'
@@ -194,8 +198,8 @@ async function findPackage(cwd: string, engine: NativeEngineName): Promise<Nativ
   }
   let exe: string
   try {
-    const { default: getExePath } = await import(pathToFileURL(join(dir, 'lib/getExePath.js')).href) as { default: () => string }
-    exe = getExePath()
+    const { default: getExePath } = await import(pathToFileURL(join(dir, 'lib/getExePath.js')).href) as { default: (deps: { fs: typeof nodeFs, module: typeof nodeModule, path: typeof nodePath, url: typeof nodeUrl }) => string }
+    exe = getExePath({ fs: nodeFs, module: nodeModule, path: nodePath, url: nodeUrl })
   }
   catch (error) {
     throw new NativeEngineError(engine, 'platform', `\`${packageName}@${version}\` has no binary for ${process.platform}-${process.arch} (${(error instanceof Error ? error.message : String(error)).split('\n')[0]})`, { cause: error })
