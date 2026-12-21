@@ -49,10 +49,8 @@ const importer = fileURLToPath(new URL('../example/src/module.ts', import.meta.u
 const runtimeOutDir = '/dist/runtime'
 const directories = (srcDir = runtimeSrcDir) => ({ outDir: '/dist', directories: [{ srcDir, outDir: runtimeOutDir, ext: 'js' as const }] })
 
-function createResolver(packageName?: string) {
-  const plugin = runtimeExternals({ ...directories(), packageName })
-  const resolveId = plugin.resolveId as (this: unknown, id: string, importer?: string) => Promise<unknown>
-  const context = {
+function createResolverContext() {
+  return {
     resolve: (id: string) => {
       if (!id.startsWith('.')) {
         return Promise.resolve(null)
@@ -60,48 +58,54 @@ function createResolver(packageName?: string) {
       return Promise.resolve({ id: join(runtimeSrcDir, id.replace('./runtime/', '')), external: false })
     },
   }
+}
+
+function createResolver(packageName?: string) {
+  const plugin = runtimeExternals({ ...directories(), packageName })
+  const resolveId = plugin.resolveId as (this: unknown, id: string, importer?: string) => Promise<unknown>
+  const context = createResolverContext()
   return (id: string) => resolveId.call(context, id, importer)
 }
 
 describe('runtimeExternals', () => {
   it('should point relative runtime imports at their output, keeping the name of `.vue` and non-code files', async () => {
     await expect(createResolver()('./runtime/plugins/plugin')).resolves.toEqual({
-      id: '/dist/runtime/plugins/plugin.js',
+      id: './runtime/plugins/plugin.js',
       external: true,
     })
     await expect(createResolver()('./runtime/components/TestMe.vue')).resolves.toEqual({
-      id: '/dist/runtime/components/TestMe.vue',
+      id: './runtime/components/TestMe.vue',
       external: true,
     })
     await expect(createResolver()('./runtime/assets/config.json')).resolves.toEqual({
-      id: '/dist/runtime/assets/config.json',
+      id: './runtime/assets/config.json',
       external: true,
     })
   })
 
   it('should point runtime JSX imports at their `.jsx` output unless their JSX is compiled', async () => {
     await expect(createResolver()('./runtime/components/JsxComponent')).resolves.toEqual({
-      id: '/dist/runtime/components/JsxComponent.jsx',
+      id: './runtime/components/JsxComponent.jsx',
       external: true,
     })
     await expect(createResolver('my-module')('my-module/runtime/components/JsxComponent')).resolves.toEqual({
-      id: '/dist/runtime/components/JsxComponent.jsx',
+      id: './runtime/components/JsxComponent.jsx',
       external: true,
     })
     const resolveId = runtimeExternals({ ...directories(), packageName: 'my-module', preserveJsx: () => false }).resolveId as (this: unknown, id: string, importer?: string) => Promise<unknown>
     await expect(resolveId.call({}, 'my-module/runtime/components/JsxComponent', importer)).resolves.toEqual({
-      id: '/dist/runtime/components/JsxComponent.js',
+      id: './runtime/components/JsxComponent.js',
       external: true,
     })
   })
 
   it('should point self-referencing runtime imports at their output, treating a `.client` suffix as part of the name and a directory as its index', async () => {
     await expect(createResolver('my-module')('my-module/runtime/plugins/plugin')).resolves.toEqual({
-      id: '/dist/runtime/plugins/plugin.js',
+      id: './runtime/plugins/plugin.js',
       external: true,
     })
     await expect(createResolver('my-module')('my-module/runtime/plugins/plugin.client')).resolves.toEqual({
-      id: '/dist/runtime/plugins/plugin.client.js',
+      id: './runtime/plugins/plugin.client.js',
       external: true,
     })
     const dir = await mkdtemp(join(tmpdir(), 'module-builder-'))
@@ -110,7 +114,7 @@ describe('runtimeExternals', () => {
       await writeFile(join(dir, 'utils/index.ts'), 'export {}\n')
       const resolveId = runtimeExternals({ ...directories(dir), packageName: 'my-module' }).resolveId as (this: unknown, id: string, importer?: string) => Promise<unknown>
       await expect(resolveId.call({}, 'my-module/runtime/utils', importer)).resolves.toEqual({
-        id: '/dist/runtime/utils/index.js',
+        id: './runtime/utils/index.js',
         external: true,
       })
     }
@@ -128,14 +132,25 @@ describe('runtimeExternals', () => {
 
   it('should import runtime files relative to the chunk that imports them', () => {
     const renderChunk = runtimeExternals(directories()).renderChunk as (code: string, chunk: { fileName: string, imports: string[], dynamicImports: string[] }, options: { dir?: string }) => { code: string } | undefined
-    const code = 'import plugin from "/dist/runtime/plugins/plugin.js";\nconst lazy = () => import("/dist/runtime/lazy.js");\nconst path = "/dist/runtime/plugins/plugin.js/other";\n'
-    const chunk = (fileName: string) => ({ fileName, imports: ['/dist/runtime/plugins/plugin.js'], dynamicImports: ['/dist/runtime/lazy.js'] })
-    expect(renderChunk(code, chunk('module.mjs'), { dir: '/dist' })?.code).toContain('from "./runtime/plugins/plugin.js"')
+    const code = 'import plugin from "./runtime/plugins/plugin.js";\nconst lazy = () => import("./runtime/lazy.js");\nconst path = "./runtime/plugins/plugin.js/other";\n'
+    const chunk = (fileName: string) => ({ fileName, imports: ['./runtime/plugins/plugin.js'], dynamicImports: ['./runtime/lazy.js'] })
+    expect(renderChunk(code, chunk('module.mjs'), { dir: '/dist' })?.code ?? code).toBe(code)
     expect(renderChunk(code, chunk('nested/helper.mjs'), { dir: '/dist' })?.code).toBe(code
-      .replace('"/dist/runtime/plugins/plugin.js"', '"../runtime/plugins/plugin.js"')
-      .replace('"/dist/runtime/lazy.js"', '"../runtime/lazy.js"'))
+      .replace('"./runtime/plugins/plugin.js"', '"../runtime/plugins/plugin.js"')
+      .replace('"./runtime/lazy.js"', '"../runtime/lazy.js"'))
     const dotted = runtimeExternals({ outDir: '/dist', directories: [{ srcDir: runtimeSrcDir, outDir: '/dist/.runtime', ext: 'js' }] }).renderChunk as typeof renderChunk
-    expect(dotted('import plugin from "/dist/.runtime/plugin.js";\n', { fileName: 'module.mjs', imports: ['/dist/.runtime/plugin.js'], dynamicImports: [] }, { dir: '/dist' })?.code).toBe('import plugin from "./.runtime/plugin.js";\n')
+    expect(dotted('import plugin from "./.runtime/plugin.js";\n', { fileName: 'module.mjs', imports: ['./.runtime/plugin.js'], dynamicImports: [] }, { dir: '/dist' })?.code ?? 'import plugin from "./.runtime/plugin.js";\n').toBe('import plugin from "./.runtime/plugin.js";\n')
+    expect(dotted('import plugin from "./.runtime/plugin.js";\n', { fileName: 'nested/helper.mjs', imports: ['./.runtime/plugin.js'], dynamicImports: [] }, { dir: '/dist' })?.code).toBe('import plugin from "../.runtime/plugin.js";\n')
+  })
+
+  it('should resolve runtime imports to stable IDs independent of the absolute output directory', async () => {
+    const resolveFrom = (root: string) => {
+      const plugin = runtimeExternals({ outDir: `${root}/dist`, directories: [{ srcDir: runtimeSrcDir, outDir: `${root}/dist/runtime`, ext: 'js' }] })
+      const resolveId = plugin.resolveId as (this: unknown, id: string, importer?: string) => Promise<unknown>
+      return resolveId.call(createResolverContext(), './runtime/plugins/plugin', importer)
+    }
+    expect(await resolveFrom('/checkout-a')).toEqual({ id: './runtime/plugins/plugin.js', external: true })
+    expect(await resolveFrom('/checkout-b')).toEqual(await resolveFrom('/checkout-a'))
   })
 })
 

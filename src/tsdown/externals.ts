@@ -123,16 +123,21 @@ export interface RuntimeExternalsOptions {
 }
 
 /**
- * Rewrites imports of the module's runtime tree to the absolute paths they will occupy
- * in `dist/`, and marks them external so the runtime tree is never inlined into the
- * bundled module entry. The build has to set `makeAbsoluteExternalsRelative: false`:
- * the specifiers are made relative to each chunk's own location when it is rendered.
+ * Rewrites imports of the module's runtime tree to stable IDs relative to the output
+ * directory, and marks them external so the runtime tree is never inlined into the
+ * bundled module entry. Keeping IDs free of the absolute checkout/output path prevents
+ * bundlers from deriving import aliases from it. The specifiers are made relative to
+ * each chunk's own location when it is rendered.
  *
  * `this.resolve()` is used rather than pattern-matching the specifier so that
  * tsconfig path aliases resolving into `src/runtime/` are handled too.
  */
 export function runtimeExternals({ outDir, directories, packageName, preserveJsx = () => true }: RuntimeExternalsOptions): Rolldown.Plugin {
   const selfPrefix = packageName ? `${packageName}/` : undefined
+  const externalId = (target: string) => {
+    const path = relative(outDir, target)
+    return path.startsWith('.') ? path : `./${path}`
+  }
   const distSubpath = (subpath: string, { srcDir, ext }: { srcDir: string, ext: string }) => {
     const source = probe(join(srcDir, subpath))
     if (source && SCRIPT_RE.test(source)) {
@@ -151,7 +156,7 @@ export function runtimeExternals({ outDir, directories, packageName, preserveJsx
         const target = join(outDir, id.slice(selfPrefix.length))
         const directory = directories.find(directory => target !== directory.outDir && isInside(directory.outDir, target))
         if (directory) {
-          return { id: join(directory.outDir, distSubpath(relative(directory.outDir, target), directory)), external: true }
+          return { id: externalId(join(directory.outDir, distSubpath(relative(directory.outDir, target), directory))), external: true }
         }
       }
 
@@ -167,7 +172,7 @@ export function runtimeExternals({ outDir, directories, packageName, preserveJsx
       const file = normalize(resolved.id)
       const directory = directories.find(directory => file !== directory.srcDir && isInside(directory.srcDir, file))
       if (directory) {
-        return { id: join(directory.outDir, distSubpath(relative(directory.srcDir, file), directory)), external: true }
+        return { id: externalId(join(directory.outDir, distSubpath(relative(directory.srcDir, file), directory))), external: true }
       }
     },
     renderChunk(code, chunk, { dir }) {
@@ -177,10 +182,11 @@ export function runtimeExternals({ outDir, directories, packageName, preserveJsx
       const chunkFile = join(dir, chunk.fileName)
       let result = code
       for (const id of new Set([...chunk.imports, ...chunk.dynamicImports])) {
-        if (!directories.some(directory => id.startsWith(`${directory.outDir}/`))) {
+        const target = join(outDir, id)
+        if (!directories.some(directory => target !== directory.outDir && isInside(directory.outDir, target))) {
           continue
         }
-        result = result.replaceAll(JSON.stringify(id), JSON.stringify(relativeSpecifier(chunkFile, id)))
+        result = result.replaceAll(JSON.stringify(id), JSON.stringify(relativeSpecifier(chunkFile, target)))
       }
       return result === code ? undefined : { code: result, map: null }
     },
