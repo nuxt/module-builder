@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "typescript": "^6.0.3",
-    "vue-tsc": "^3.4.0"
+    "vue-tsc": "^3.4.5"
   }
 }

@@ -46,33 +46,33 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "^26.14.0",
+      "version": "^26.15.1",
       "onFail": "download"
     },
     "packageManager": {
       "name": "pnpm",
-      "version": "12.26.0",
+      "version": "12.31.0",
       "onFail": "download"
     }
   },
   "dependencies": {
-    "@clack/prompts": "^1.9.0",
-    "browserslist": "^4.29.6",
+    "@clack/prompts": "^1.9.1",
+    "browserslist": "^4.30.0",
     "citty": "^0.2.2",
     "clickable-path": "^0.1.1",
-    "get-tsconfig": "^4.14.6",
+    "get-tsconfig": "^4.14.8",
     "lightningcss": "^1.33.0",
     "nostics": "^1.4.0",
     "pathe": "^2.0.3",
     "tinyglobby": "^0.2.17",
-    "vue-sfc-transformer": "^0.3.6"
+    "vue-sfc-transformer": "^0.3.7"
   },
   "peerDependencies": {
     "@nuxt/cli": "^3.37.0 || ^4.0.0",
     "@typescript/typescript6": "^6.0.2",
-    "@typescript/typescript7": "npm:typescript@>=7.1.0-dev.20261202.1",
-    "tsdown": "^0.23.8",
-    "tsrs": ">=7.1.0-beta.tsrs9",
+    "@typescript/typescript7": "npm:typescript@>=7.1.2",
+    "tsdown": "^0.23.13",
+    "tsrs": ">=7.1.2",
     "typescript": "^5.9.3 || ^6.0.0"
   },
   "peerDependenciesMeta": {
@@ -87,32 +87,32 @@
     }
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.5",
+    "@arethetypeswrong/cli": "^0.18.6",
     "@arethetypeswrong/core": "^0.18.5",
-    "@nuxt/cli": "^4.1.1",
+    "@nuxt/cli": "^4.2.0",
     "@nuxt/eslint-config": "^1.17.0",
     "@nuxt/schema": "~4.7.1",
-    "@oxc-project/types": "^0.161.0",
-    "@types/node": "^26.6.11",
+    "@oxc-project/types": "^0.165.1",
+    "@types/node": "^26.6.12",
     "@typescript/typescript6": "6.0.2",
-    "@typescript/typescript7": "npm:typescript@7.1.0-dev.20261202.1",
+    "@typescript/typescript7": "npm:typescript@7.1.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "installed-check": "^11.0.0",
-    "knip": "^6.51.1",
+    "knip": "^6.59.0",
     "nuxt": "~4.7.1",
     "ofetch": "^1.5.1",
-    "pkg-pr-new": "^0.0.95",
+    "pkg-pr-new": "^0.0.96",
     "publint": "^0.3.25",
-    "sass": "^1.108.2",
-    "tinyexec": "^1.4.0",
-    "tsdown": "^0.23.8",
-    "tsrs": "7.1.0-beta.tsrs9",
+    "sass": "^1.109.0",
+    "tinyexec": "^1.6.0",
+    "tsdown": "^0.23.13",
+    "tsrs": "7.1.2",
     "typescript": "~6.0.3",
     "verkit": "^0.5.0",
     "vitest": "^5.1.2",
-    "vue": "^3.5.47",
-    "vue-tsc": "^3.4.0"
+    "vue": "^3.5.49",
+    "vue-tsc": "^3.4.5"
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
